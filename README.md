@@ -165,6 +165,22 @@ Traefik, nginx, Apache, Caddy or Envoy that does not know ML-KEM ignores the gro
 front of it that inspects the ClientHello, which is what the faults model; this test does not show that such a
 device exists on your path. (`--split 1 --delay-ms 5` made curl time out, only because 1510 writes take 7.5 s.)
 
+### Verified with Squid (the first real inspecting middlebox)
+
+Squid 7.8 (OpenSSL 3.5, `http_port ... ssl-bump`) as a forward proxy, curl 8.23 through `CONNECT`, with
+`pqfault proxy` between Squid and a Caddy origin so the faults hit Squid's leg to the origin.
+
+| Squid `ssl_bump` | what Squid sends to the origin | no fault, `--split 200 --delay-ms 20` | `--reset-unknown-group`, `--first-segment-bytes 1460`, `--strip-pq` |
+|---|---|---|---|
+| `peek` + `splice` | the client's own bytes, untouched | ok: X25519MLKEM768 for ML-KEM curl, x25519 for `--curves X25519` | ML-KEM curl fails, classical curl ok |
+| `peek` + `stare` + `splice`, or `bump` | **its own** ClientHello (OpenSSL default: 1552 B, ML-KEM offered) | ok, same curves | **503 from Squid for ML-KEM and classical clients alike** |
+
+Two things worth knowing. Squid handles a 1.5 KB ML-KEM ClientHello when it peeks, splices or bumps it, with no
+problems. But once Squid re-originates the connection it offers ML-KEM to the origin whatever the client
+offered, so a path that breaks on ML-KEM breaks classical clients behind it too. I did not test limiting
+Squid's outgoing groups (`tls_outgoing_options`). Squid also needed `sslproxy_cert_error allow all` for my
+self-signed origin; without it every bumped request was a 503 and looked like an ML-KEM problem when it was not.
+
 ### `analyze <pcap> [--json]`
 
 Reassembles each TCP flow of a capture, parses the ClientHello and says how the handshake went.
@@ -208,7 +224,7 @@ Limits:
 - `--split` writes are separate `write()` calls with `TCP_NODELAY`, but the kernel may still coalesce them; check with `tcpdump`.
 - `--first-segment-bytes` cuts by size, not by real segments.
 - `--strip-pq` rewrites the ClientHello without terminating TLS, so it models a non-decrypting stripper. A
-  decrypting firewall (PAN-OS) re-originates the handshake and would not fail this way. One record only (<= 16 KiB).
+  decrypting proxy (Squid `bump` was checked) re-originates the handshake and does not fail this way. One record only (<= 16 KiB).
 
 ### `quic [--persona sink|first-datagram-only]`
 
