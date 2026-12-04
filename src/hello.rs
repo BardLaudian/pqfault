@@ -11,6 +11,8 @@ pub enum Error {
 
 #[derive(Debug, Serialize, PartialEq)]
 pub struct KeyShare {
+    #[serde(skip)]
+    pub id: u16,
     pub group: String,
     pub bytes: usize,
 }
@@ -22,6 +24,15 @@ pub struct ClientHello {
     pub key_shares: Vec<KeyShare>,
     /// Total ClientHello size on the wire (all TLS records, headers included).
     pub wire_bytes: usize,
+    #[serde(skip)]
+    pub session_id: Vec<u8>,
+    #[serde(skip)]
+    pub cipher_suites: Vec<u16>,
+}
+
+/// Groups a legacy middlebox knows: classical ones and GREASE. Hybrid PQ groups are not here.
+pub fn legacy_known(id: u16) -> bool {
+    matches!(id, 0x17..=0x19 | 0x1d | 0x1e | 0x100..=0x104) || group_name(id) == "GREASE"
 }
 
 pub fn group_name(id: u16) -> String {
@@ -59,10 +70,19 @@ impl<'a> Cur<'a> {
 /// Parse a ClientHello from the bytes received so far (TLS records, possibly several).
 pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
     // Join handshake payloads of consecutive records.
-    let (mut hs, mut pos) = (Vec::new(), 0);
+    let (mut hs, mut pos, mut ccs) = (Vec::new(), 0, 0);
     loop {
         if buf.len() < pos + 5 {
             return Err(Error::Incomplete);
+        }
+        // Middlebox-compat ChangeCipherSpec a client sends before its second ClientHello after an HRR.
+        if hs.is_empty() && buf[pos] == 0x14 {
+            if buf.len() < pos + 6 {
+                return Err(Error::Incomplete);
+            }
+            pos += 6;
+            ccs += 6;
+            continue;
         }
         if buf[pos] != 0x16 || buf[pos + 1] != 3 {
             return Err(Error::Invalid("not a TLS handshake record"));
@@ -84,12 +104,18 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
     }
     let mut c = Cur(&hs[4..]);
     c.take(2 + 32)?; // version + random
-    let n = c.u8()?; c.take(n)?; // session id
-    let n = c.u16()?; c.take(n)?; // cipher suites
+    let n = c.u8()?;
+    let session_id = c.take(n)?.to_vec();
+    let n = c.u16()?;
+    let mut cs = Cur(c.take(n)?);
+    let mut cipher_suites = Vec::new();
+    while !cs.0.is_empty() {
+        cipher_suites.push(cs.u16()? as u16);
+    }
     let n = c.u8()?; c.take(n)?; // compression
     let n = c.u16()?;
     let mut ext = Cur(c.take(n)?);
-    let mut ch = ClientHello { wire_bytes: pos, ..Default::default() };
+    let mut ch = ClientHello { wire_bytes: pos - ccs, session_id, cipher_suites, ..Default::default() };
     while !ext.0.is_empty() {
         let (ty, n) = (ext.u16()?, ext.u16()?);
         let mut d = Cur(ext.take(n)?);
@@ -114,7 +140,7 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
                 while !k.0.is_empty() {
                     let (g, n) = (k.u16()? as u16, k.u16()?);
                     k.take(n)?;
-                    ch.key_shares.push(KeyShare { group: group_name(g), bytes: n });
+                    ch.key_shares.push(KeyShare { id: g, group: group_name(g), bytes: n });
                 }
             }
             _ => {}
@@ -130,7 +156,7 @@ pub(crate) fn sample(sni: &str, ks: &[(u16, usize)]) -> Vec<u8> {
     let mut exts = ext(0, l16([vec![0], l16(sni.as_bytes().to_vec())].concat()));
     exts.extend(ext(10, l16(ks.iter().flat_map(|k| k.0.to_be_bytes()).collect())));
     exts.extend(ext(51, l16(ks.iter().flat_map(|&(g, n)| [g.to_be_bytes().to_vec(), l16(vec![7; n])].concat()).collect())));
-    let body = [vec![3, 3], vec![0; 32], vec![0], l16(vec![0x13, 1]), vec![1, 0], l16(exts)].concat();
+    let body = [vec![3, 3], vec![0; 32], vec![4, 9, 9, 9, 9], l16(vec![0x13, 1]), vec![1, 0], l16(exts)].concat();
     let hs = [vec![1, 0, (body.len() >> 8) as u8, body.len() as u8], body].concat();
     [vec![0x16, 3, 1], l16(hs)].concat()
 }
@@ -144,7 +170,7 @@ mod tests {
         let ch = parse(&sample("example.com", &[(0x11EC, 1216), (0x1D, 32)])).unwrap();
         assert_eq!(ch.sni.as_deref(), Some("example.com"));
         assert_eq!(ch.groups, ["X25519MLKEM768", "x25519"]);
-        assert_eq!(ch.key_shares[0], KeyShare { group: "X25519MLKEM768".into(), bytes: 1216 });
+        assert_eq!(ch.key_shares[0], KeyShare { id: 0x11EC, group: "X25519MLKEM768".into(), bytes: 1216 });
         assert!(ch.wire_bytes > 1216);
     }
 
@@ -154,6 +180,14 @@ mod tests {
         for i in 0..b.len() {
             assert_eq!(parse(&b[..i]), Err(Error::Incomplete), "prefix {i}");
         }
+    }
+
+    #[test]
+    fn exposes_session_id_and_suites_and_skips_ccs() {
+        let b = [vec![0x14, 3, 3, 0, 1, 1], sample("a.b", &[(0x1D, 32)])].concat();
+        let ch = parse(&b).unwrap();
+        assert_eq!((ch.session_id, ch.cipher_suites), (vec![9; 4], vec![0x1301]));
+        assert!(!legacy_known(0x11EC) && legacy_known(0x1D) && legacy_known(0x1a1a));
     }
 
     #[test]
