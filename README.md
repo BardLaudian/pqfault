@@ -14,11 +14,21 @@ those failures on demand, and diagnoses them from packet captures.
 ## Quick start
 
 ```sh
-cargo install --git https://github.com/BardLaudian/pqfault     # or grab a binary from the releases page
+cargo install pqfault                                            # or grab a binary from the releases page
 pqfault serve --persona first-segment-only                       # fake Traefik/FortiGate on 127.0.0.1:4433
 ```
 
-Point a client at it. A Go client with ML-KEM is reset, the same client with ML-KEM off is not:
+Point a client with ML-KEM at it (curl built with OpenSSL 3.5+, Go 1.24+, Chrome and Firefox send it by default).
+With ML-KEM the ClientHello is reset, with ML-KEM off it is not:
+
+```
+$ curl -k https://127.0.0.1:4433/
+curl: (35) Recv failure: Connection reset by peer
+$ curl -k --curves X25519 https://127.0.0.1:4433/
+curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure
+```
+
+From a clone of this repository, the same with a Go client (`GODEBUG=tlsmlkem=0` turns ML-KEM off):
 
 ```
 $ go run ./tests/interop 127.0.0.1:4433
@@ -63,7 +73,7 @@ Also shipped: a [Docker image](#docker) and a [GitHub Action](#github-action) fo
 ## Use in CI
 
 ```yaml
-- uses: BardLaudian/pqfault@v1.0.2
+- uses: BardLaudian/pqfault@v1.0.3
   with:
     args: serve --persona first-segment-only
 - run: ./my-client 127.0.0.1:4433                        # must fail the way you expect with ML-KEM
