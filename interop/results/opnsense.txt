@@ -1,0 +1,74 @@
+booting OPNsense under QEMU (no KVM, ~4 min)...
+opnsense: LAN (em0)       -> v4: 192.168.1.1/24
+opnsense: WAN (em1)       -> v4/DHCP4: 10.0.2.15/24
+opnsense: OPNsense 26.7 (amd64)
+client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4   pqfault: pqfault 1.0.5
+
+## persona: sink
+   curl (ML-KEM default)                 -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   curl --curves X25519                  -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   curl --curves X25519:X25519MLKEM768   -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   server: action: closed
+   server: ClientHello: 1542 B on the wire
+   server: action: closed
+   server: ClientHello: 517 B on the wire
+   server: action: closed
+   server: ClientHello: 517 B on the wire
+   analyze: verdict: closed-without-reply
+   analyze: ClientHello 1542 B in 2 segment(s) [1460, 82], with a post-quantum key share. The peer closed the connection
+   analyze: verdict: closed-without-reply
+   analyze: ClientHello 517 B in 1 segment(s) [517]. The peer closed the connection without replying.
+   analyze: verdict: closed-without-reply
+   analyze: ClientHello 517 B in 1 segment(s) [517]. The peer closed the connection without replying.
+
+## persona: hrr
+   curl (ML-KEM default)                 -> curl: (35) TLS connect error: error:0A00006C:SSL routines::bad key share
+   curl --curves X25519                  -> curl: (35) TLS connect error: error:0A00006C:SSL routines::bad key share
+   curl --curves X25519:X25519MLKEM768   -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   server: action: sent HelloRetryRequest for X25519MLKEM768 (client already sent that key share: protocol violation)
+   server: ClientHello: 1542 B on the wire
+   server: action: sent HelloRetryRequest for X25519MLKEM768
+   server: ClientHello: 517 B on the wire
+   server: action: sent HelloRetryRequest for X25519MLKEM768
+   server: ClientHello: 517 B on the wire
+   server: 2nd ClientHello: 1494 B on the wire
+   analyze: verdict: hrr-rejected-by-client
+   analyze: ClientHello 1542 B in 2 segment(s) [1460, 82], with a post-quantum key share. Server asked for X25519MLKEM76
+   analyze: verdict: hrr-rejected-by-client
+   analyze: ClientHello 517 B in 1 segment(s) [517]. Server asked for X25519MLKEM768; the client aborted with alert ille
+   analyze: verdict: hrr-retry-rejected
+   analyze: ClientHello 517 B in 1 segment(s) [517]. Server asked for X25519MLKEM768; the client retried but the server 
+
+## persona: first-segment-only
+   curl (ML-KEM default)                 -> curl: (35) Recv failure: Connection reset by peer
+   curl --curves X25519                  -> curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure
+   curl --curves X25519:X25519MLKEM768   -> curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure
+   server: action: RST: ClientHello not complete in the first 1460 B
+   server: ClientHello: 1542 B on the wire
+   server: action: ClientHello complete in the first segment: sent handshake_failure alert
+   server: ClientHello: 517 B on the wire
+   server: action: ClientHello complete in the first segment: sent handshake_failure alert
+   server: ClientHello: 517 B on the wire
+   analyze: verdict: reset-split-hello
+   analyze: ClientHello 1542 B in 2 segment(s) [1460, 82], with a post-quantum key share. The peer reset the connection 
+   analyze: verdict: server-alert
+   analyze: ClientHello 517 B in 1 segment(s) [517]. Server answered with alert handshake_failure.
+   analyze: verdict: server-alert
+   analyze: ClientHello 517 B in 1 segment(s) [517]. Server answered with alert handshake_failure.
+
+## persona: reset-unknown-group
+   curl (ML-KEM default)                 -> curl: (35) Recv failure: Connection reset by peer
+   curl --curves X25519                  -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   curl --curves X25519:X25519MLKEM768   -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   server: action: RST: unknown key share group X25519MLKEM768
+   server: ClientHello: 1542 B on the wire
+   server: action: closed
+   server: ClientHello: 517 B on the wire
+   server: action: closed
+   server: ClientHello: 517 B on the wire
+   analyze: verdict: reset-split-hello
+   analyze: ClientHello 1542 B in 2 segment(s) [1460, 82], with a post-quantum key share. The peer reset the connection 
+   analyze: verdict: closed-without-reply
+   analyze: ClientHello 517 B in 1 segment(s) [517]. The peer closed the connection without replying.
+   analyze: verdict: closed-without-reply
+   analyze: ClientHello 517 B in 1 segment(s) [517]. The peer closed the connection without replying.

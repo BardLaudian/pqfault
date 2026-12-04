@@ -65,9 +65,9 @@ This repository's own `interop` job does exactly that, see [`ci.yml`](.github/wo
 
 ## Interop
 
-What it was run against (Go, OpenSSL, curl, Chromium, Firefox, Traefik, HAProxy, nginx, Apache, Caddy, Envoy, Squid, WireGuard, quic-go) and what the repository can back up:
+What it was run against (Go, OpenSSL, curl, Chromium, Firefox, Traefik, HAProxy, nginx, Apache, Caddy, Envoy, Squid, OPNsense, WireGuard, quic-go) and what the repository can back up:
 [docs/interop.md](docs/interop.md). Traefik, HAProxy, nginx, Apache, Caddy and Envoy (current and older versions) behind `pqfault proxy` rerun with `interop/run.sh`, Squid with
-`interop/squid.sh`, Tailscale with `interop/tailscale.sh` and cloudflared (as a TLS client) with `interop/cloudflared.sh`. The few results left as unverified
+`interop/squid.sh`, OPNsense with `interop/opnsense.sh`, Tailscale with `interop/tailscale.sh` and cloudflared (as a TLS client) with `interop/cloudflared.sh`. The few results left as unverified
 in that page were observed by hand and have **no evidence in the repository**. Not tested: a real FortiGate or
 any commercial middlebox. Known limits: no packet reordering, QUIC v1 only, classic pcap only (no pcapng).
 

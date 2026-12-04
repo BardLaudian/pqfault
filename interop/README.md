@@ -10,4 +10,5 @@ The `*-old.txt` results were run with Traefik v2.10.7, HAProxy 2.8, nginx 1.18, 
 `./interop/squid.sh` does the same for Squid (curl -> Squid -> `pqfault proxy` -> Caddy) in its three `ssl_bump` modes; the faults hit Squid's leg to the origin.
 `./interop/cloudflared.sh` points a real cloudflared at pqfault as its "edge" (TLS client only, no real tunnel) and `./interop/tailscale.sh`
 runs two Tailscale nodes against a local Headscale; both need Docker, and the second needs `/dev/net/tun` and `NET_ADMIN`.
-Results for all of them are in `results/`.
+`./interop/opnsense.sh` boots a stock OPNsense 26.7 under QEMU (no KVM needed, but slow: about 4 minutes, ~3 GB cache, privileged container) with a curl client
+on its LAN and `pqfault serve` behind its NAT. Results for all of them are in `results/`.

@@ -643,6 +643,25 @@ mod tests {
         );
     }
 
+    /// OPNsense 26.7 (default pf firewall) between a curl 8.23 client on its LAN and a `first-segment-only` server behind its
+    /// NAT, captured on the LAN side: the client's own TCP segmentation (MSS 1460) splits the 1542 B hello as [1460, 82].
+    #[test]
+    fn real_opnsense_lan_split() {
+        let flows = analyze(include_bytes!("../tests/fixtures/opnsense-lan-split.pcap")).unwrap();
+        let v: Vec<_> = flows
+            .iter()
+            .map(|f| (f.hello_segments.clone(), f.verdict))
+            .collect();
+        assert_eq!(
+            v,
+            [
+                (vec![1460, 82], "reset-split-hello"),
+                (vec![517], "server-alert"),
+                (vec![517], "server-alert")
+            ]
+        );
+    }
+
     /// Traefik 3.8 (Go 1.27) against OpenSSL 3.5 and curl 8.23 on loopback: x25519-only share + ML-KEM advertised makes
     /// Traefik send a HelloRetryRequest and finish the handshake; the third flow is the default hello (no HRR).
     #[test]

@@ -19,6 +19,7 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | Squid as a TLS-inspecting proxy in front of Caddy | Squid 7.8 (Alpine package), curl 8.23 / OpenSSL 3.5.10 | `peek + splice`: ML-KEM client fails under `--reset-unknown-group`, `--first-segment-bytes 1460` and `--strip-pq`, classical client ok; `peek + stare + splice` and `bump`: Squid re-originates the connection, so **both clients get a 503** under those same faults; no fault and `--split`: ok in all three | `interop/squid.sh` (Dockerfile and config in `interop/squid/`), output in `interop/results/squid.txt` | 2026-12-04 |
 | Tailscale tunnel (path MTU 1280) | Tailscale 1.104.7, Headscale 0.29.8, curl 8.23 / OpenSSL 3.5.10 | personas behave as on loopback through the tunnel: `first-segment-only` resets the ML-KEM client and sends `handshake_failure` to the classical one; `sink` closes both. MSS 1240 negotiated, but the capture shows the 1542 B hello as **one** segment (the TUN merges segments), so the split itself is not shown | `interop/tailscale.sh`, output in `interop/results/tailscale.txt` | 2026-12-04 |
 | cloudflared as a TLS client (`--edge`, made-up token, no route out; the tunnel itself is **not** tested) | cloudflared 2026.12.0 | ClientHello 1467 B over TCP (1470 B probe) and 1506-1513 B over QUIC; fails with `TLS handshake with edge error: EOF` (`sink`) or `connection reset by peer` (the two reset personas); QUIC times out with `no recent network activity`; `auto` tries QUIC then TCP | `interop/cloudflared.sh`, output in `interop/results/cloudflared.txt` | 2026-12-04 |
+| OPNsense 26.7 default firewall (pf + NAT, nothing else enabled), client on its LAN, `pqfault serve` behind its NAT | OPNsense 26.7 (FreeBSD 15.1) under QEMU without KVM, curl 8.23 / OpenSSL 3.5.10 | **does not interfere**: the 1542 B ML-KEM ClientHello reaches the server intact (split by the client as [1460, 82]) and gets exactly the reaction of the persona, same as the 517 B classical one and the 1494 B retry after an HRR; no reset or drop is added | `interop/opnsense.sh`, output in `interop/results/opnsense.txt`, capture `tests/fixtures/opnsense-lan-split.pcap` (test `real_opnsense_lan_split`) | 2026-12-05 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
 ## Unverified: run by hand, no evidence in the repository
@@ -31,7 +32,7 @@ reproduce them from this repository. Treat them as observations, not results.
 | OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
 | Firefox with ML-KEM off | Firefox 161 | 647 B hello, passes `first-segment-only` |
 
-Not tested at all: a FortiGate or any other commercial middlebox, browsers over QUIC, QUIC v2, pcapng captures.
+Not tested at all: a FortiGate or any other commercial middlebox, OPNsense with Suricata IDS/IPS or the Squid plugin enabled (Suricata 8.0.6 is installed but off by default), browsers over QUIC, QUIC v2, pcapng captures.
 
 ## Details
 
@@ -87,6 +88,23 @@ and has no unknown key share. `--strip-pq` removes ML-KEM from the first ClientH
 Limit: the proxy applies its faults to the first ClientHello of a connection only. The retry after the HRR (1.4 KB,
 with the ML-KEM share) goes through untouched, so a device that resets the *second* ClientHello is not modelled.
 
+
+#### OPNsense (a stock firewall)
+
+OPNsense 26.7 (FreeBSD 15.1-RELEASE-p1) booted from the official `serial` image in live mode, under QEMU 8.2 **without KVM** (emulated, about
+four minutes to boot). Two virtual NICs: LAN `em0` 192.168.1.1/24 on a tap device where the curl client lives, WAN `em1` on QEMU's user network, where
+`pqfault serve` is reached as 10.0.2.2 (OPNsense NATs LAN to WAN). Nothing was changed from the image defaults: pf has `scrub in all fragment reassemble`
+(it reassembles IP fragments, not TCP streams), the usual anti-spoof blocks, and LAN is allowed out.
+
+- The ML-KEM ClientHello (1542 B) crosses it intact. The client's own TCP segmentation splits it as [1460, 82]; the server sees `reads: [1460, 82]`, so
+  OPNsense neither coalesced nor dropped it. Every persona reacted exactly as it does on loopback (`sink` closes, `hrr` asks for a retry and gets a 1494 B
+  second hello, `first-segment-only` and `reset-unknown-group` reset the ML-KEM client).
+- What this says: a stateful packet filter that does not inspect TLS is not the problem. It says nothing about OPNsense with an inspecting feature turned on:
+  Suricata (installed, IDS/IPS off by default), the Squid plugin or a commercial plugin. I did not enable or test any of those, and the default
+  Suricata rule sets would still have to be downloaded and may well not block ML-KEM.
+- The capture is on the client side of the firewall (`tap0`), so the split is the client's, not OPNsense's. `tests/fixtures/opnsense-lan-split.pcap` is a second
+  real two-segment capture next to the WireGuard one.
+- Caveats: emulated CPU (timing says nothing about real hardware), live mode rather than an installed system, one client (curl), one run per case.
 
 ### Unverified
 
