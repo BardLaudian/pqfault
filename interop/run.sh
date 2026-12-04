@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Reproduces the "pqfault proxy in front of a real server" test: interop/run.sh traefik|haproxy|nginx
+# Reproduces the "pqfault proxy in front of a real server" test: interop/run.sh traefik|haproxy|nginx|apache|caddy|envoy
 # Needs Docker and a pqfault binary (PQFAULT=path, else `pqfault` in PATH, else target/release/pqfault).
-# Images: IMAGE=... to pin another version (default traefik:latest, haproxy:latest, nginx:latest).
+# Images: IMAGE=... to pin another version (default: the :latest tag; envoy has none, so envoyproxy/envoy:v1.40.2).
 # Everything uses the host network on 127.0.0.1: the server on its own port, pqfault proxy on :4433, curl in Alpine
 # (OpenSSL 3.5, so it offers X25519MLKEM768 by default).
 set -euo pipefail
@@ -10,7 +10,10 @@ case ${1:-} in
   traefik) port=8443 img=${IMAGE:-traefik:latest} ;;
   haproxy) port=8445 img=${IMAGE:-haproxy:latest} ;;
   nginx) port=8447 img=${IMAGE:-nginx:latest} ;;
-  *) echo "usage: $0 traefik|haproxy|nginx" >&2; exit 2 ;;
+  apache) port=8448 img=${IMAGE:-httpd:latest} ;;
+  caddy) port=8449 img=${IMAGE:-caddy:latest} ;;
+  envoy) port=8450 img=${IMAGE:-envoyproxy/envoy:v1.40.2} ;;
+  *) echo "usage: $0 traefik|haproxy|nginx|apache|caddy|envoy" >&2; exit 2 ;;
 esac
 pqf=${PQFAULT:-$(command -v pqfault || echo "$here/../target/release/pqfault")}
 [ -x "$pqf" ] || { echo "pqfault binary not found (set PQFAULT=)" >&2; exit 2; }
@@ -37,6 +40,15 @@ case $1 in
   nginx) docker run -d --rm --name pqf-ix-srv --network host -v "$here/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
     -v "$tmp/c.pem:/c.pem:ro" -v "$tmp/k.pem:/k.pem:ro" "$img" >/dev/null
     version=$(docker run --rm --entrypoint nginx "$img" -v 2>&1) ;;
+  apache) docker run -d --rm --name pqf-ix-srv --network host -v "$here/apache/httpd.conf:/usr/local/apache2/conf/httpd.conf:ro" \
+    -v "$tmp/c.pem:/c.pem:ro" -v "$tmp/k.pem:/k.pem:ro" "$img" >/dev/null
+    version=$(docker run --rm "$img" httpd -v | head -1) ;;
+  caddy) docker run -d --rm --name pqf-ix-srv --network host -v "$here/caddy/Caddyfile:/Caddyfile:ro" \
+    -v "$tmp/c.pem:/c.pem:ro" -v "$tmp/k.pem:/k.pem:ro" "$img" caddy run --config /Caddyfile --adapter caddyfile >/dev/null
+    version=$(docker run --rm "$img" caddy version) ;;
+  envoy) docker run -d --rm --name pqf-ix-srv --network host -v "$here/envoy/envoy.yaml:/envoy.yaml:ro" \
+    -v "$tmp/c.pem:/c.pem:ro" -v "$tmp/k.pem:/k.pem:ro" "$img" -c /envoy.yaml >/dev/null
+    version=$(docker run --rm --entrypoint envoy "$img" --version | grep -m1 version | sed "s/^envoy *version: //") ;;
 esac
 wait_port() { for _ in $(seq 100); do (echo > /dev/tcp/127.0.0.1/$1) 2>/dev/null && return 0; sleep 0.1; done; echo "port $1 never opened" >&2; docker logs pqf-ix-srv >&2; return 1; }
 wait_port "$port"

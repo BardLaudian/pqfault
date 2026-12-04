@@ -1,0 +1,9 @@
+{
+  auto_https off
+  admin off
+  default_sni hp.test
+}
+https://:8449 {
+  tls /c.pem /k.pem
+  respond "ok"
+}

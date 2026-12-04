@@ -14,7 +14,8 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | Chromium vs `reset-unknown-group` | Chromium 158 | sends ML-KEM by default (1899-1995 B), gets `ERR_CONNECTION_RESET` | `chromium-mlkem-reset.pcap` | 2026-12-04 |
 | Firefox vs `reset-unknown-group` | Firefox 161 | sends ML-KEM by default (1858-1869 B), reset (seen on the server side; headless Firefox reports no error) | `firefox-mlkem-reset.pcap` | 2026-12-04 |
 | Path MTU split through WireGuard | WireGuard, `wg0` MTU 1420 | the 1510 B hello travels as two segments [1368, 142]; `analyze` says `reset-split-hello` | `wireguard-mtu-split.pcap` | 2026-12-04 |
-| `pqfault proxy` in front of Traefik, HAProxy, nginx (current versions) | Traefik 3.8.0, HAProxy 3.5.0, nginx 1.31.10; curl 8.23 / OpenSSL 3.5.10 | no fault and `--split 200 --delay-ms 50`: X25519MLKEM768 negotiated; `--reset-unknown-group` and `--first-segment-bytes 1460`: ML-KEM client reset, classical ok; `--strip-pq`: `decryption failed or bad record mac`; HRR client survives everything except `--strip-pq` | `interop/run.sh <server>` (configs in `interop/`), output in `interop/results/{traefik,haproxy,nginx}.txt` | 2026-12-04 |
+| `pqfault proxy` in front of Traefik 3.8.0, HAProxy 3.5.0, nginx 1.31.10, Apache 2.4.71, Caddy 2.11.9, Envoy 1.40.2 | curl 8.23 / OpenSSL 3.5.10 | no fault and `--split 200 --delay-ms 50`: X25519MLKEM768 negotiated; `--reset-unknown-group` and `--first-segment-bytes 1460`: ML-KEM client reset, classical ok; `--strip-pq`: `decryption failed or bad record mac`; HRR client survives everything except `--strip-pq` | `interop/run.sh <server>` (configs in `interop/`), output in `interop/results/<server>.txt` | 2026-12-04 |
+| the same in front of older versions: Traefik 2.10.7, HAProxy 2.8.33, nginx 1.18.0, Apache 2.4.46, Caddy 2.6.4, Envoy 1.27.0 | curl 8.23 / OpenSSL 3.5.10 | same faults, same results, except that all but HAProxy 2.8 have no ML-KEM and negotiate **x25519** (HAProxy 2.8 links OpenSSL 3.5 and still negotiates X25519MLKEM768); nginx 1.18 answers `--strip-pq` with a TLS alert instead of `bad record mac` | `IMAGE=<old image> interop/run.sh <server>`, output in `interop/results/<server>-old.txt` | 2026-12-04 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
 ## Unverified: run by hand, no evidence in the repository
@@ -25,7 +26,6 @@ reproduce them from this repository. Treat them as observations, not results.
 | Client / server | Version | What was observed |
 |---|---|---|
 | OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
-| `pqfault proxy` in front of Apache, Caddy, Envoy (new and old versions), and of the **old** Traefik 2.10, HAProxy 2.8, nginx 1.18 | see the table below | none of them breaks on a split ClientHello; old ones fall back to X25519 |
 | Squid as an inspecting proxy | Squid 7.8 | handles a 1.5 KB ML-KEM hello when peeking, splicing or bumping; once it re-originates the connection it offers ML-KEM to the origin whatever the client offered |
 | Tailscale | 1.104.7 with Headscale 0.29.8 | personas behave as on loopback; the split could not be captured (MSS 1240 is the only evidence) |
 | cloudflared (TLS client only, `--edge`) | 2026.12.0 | ClientHello 1467-1470 B over TCP and 1502-1511 B over QUIC; offers only X25519MLKEM768 and secp256r1; failure messages per persona |
@@ -90,8 +90,6 @@ with the ML-KEM share) goes through untouched, so a device that resets the *seco
 
 ### Unverified
 
-The table of servers below mixes both: the Traefik 3.8, HAProxy 3.5 and nginx 1.31 rows are reproduced by `interop/run.sh` (see the evidence table); the rest, including every old version, is not.
-
 #### Observed: OpenSSL 3.5.10 and curl 8.23 (Alpine)
 
 Both send X25519MLKEM768 by default: a 1542 B ClientHello (curl, 517 B with `--curves X25519`; `openssl s_client`
@@ -107,7 +105,9 @@ Both send X25519MLKEM768 by default: a 1542 B ClientHello (curl, 517 B with `--c
 The last row is a valid HelloRetryRequest round trip (first ClientHello 307 B with only an x25519 share);
 `tests/fixtures/openssl-hrr.pcap` is the capture. The system OpenSSL 3.0 and curl 8.5 have no ML-KEM.
 
-#### Observed: in front of a real Traefik, HAProxy, nginx, Apache, Caddy and Envoy
+#### In front of a real Traefik, HAProxy, nginx, Apache, Caddy and Envoy
+
+The core of this table is reproduced by `interop/run.sh`. The extras (`--split 1`, `--split 20 --delay-ms 2`, 1-byte writes from Go, the Go 1.21/1.20 clients) were run by hand and are not covered by it.
 
 `pqfault proxy` between the clients and a real Traefik, HAProxy, nginx, Apache httpd, Caddy or Envoy (TLS termination),
 Go and OpenSSL 3.5 / curl 8.23 clients with ML-KEM on and off.

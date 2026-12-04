@@ -1,0 +1,11 @@
+server: envoyproxy/envoy:v1.27.0 (7bba38b743bb3bca22dffb4a21c38ccc155fbef8/1.27.0/Clean/RELEASE/BoringSSL)
+client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
+pqfault: pqfault 1.0.5
+
+proxy fault                        | ML-KEM (curl default)  | classical (--curves X25519) | HRR (--curves X25519:X25519MLKEM768)
+(direct, no proxy)                 | ok x25519              | ok x25519                | ok x25519
+none                               | ok x25519              | ok x25519                | ok x25519
+--split 200 --delay-ms 50          | ok x25519              | ok x25519                | ok x25519
+--reset-unknown-group              | curl: (35) Recv failure: Connection reset by peer | ok x25519                | ok x25519
+--first-segment-bytes 1460         | curl: (35) Recv failure: Connection reset by peer | ok x25519                | ok x25519
+--strip-pq                         | curl: (35) TLS connect error: error:0A000119:SSL routines::decryption  | ok x25519                | curl: (35) TLS connect error: error:0A000119:SSL routines::decryption 
