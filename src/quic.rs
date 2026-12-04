@@ -79,7 +79,7 @@ pub fn crypto_frames(d: &[u8]) -> Result<Vec<(usize, Vec<u8>)>, String> {
     }
     let plain = Aes128Gcm::new_from_slice(&key)
         .unwrap()
-        .decrypt(&<[u8; 12]>::try_from(&nonce[..]).unwrap().into(), aes_gcm::aead::Payload { msg: &d[pn_off + pn_len..end], aad: &header })
+        .decrypt(&<[u8; 12]>::try_from(&nonce[..]).unwrap().into(), aes_gcm::aead::Payload { msg: d.get(pn_off + pn_len..end).ok_or_else(bad)?, aad: &header })
         .map_err(|_| "Initial packet failed to decrypt".to_string())?;
     let (mut p, mut out) = (0, vec![]);
     while p < plain.len() {
@@ -215,5 +215,24 @@ mod tests {
     fn garbage_is_an_error_not_a_panic() {
         assert!(crypto_frames(&[0xc0; 40]).is_err());
         assert!(crypto_frames(&[]).is_err());
+    }
+
+    /// Found by fuzzing: a length field smaller than the packet number made `d[start..end]` panic.
+    #[test]
+    fn length_field_shorter_than_the_packet_number_is_an_error() {
+        let mut d = include_bytes!("../tests/fixtures/quic-mlkem-1.bin").to_vec();
+        let mut i = 5;
+        i += 1 + d[i] as usize; // dcid
+        i += 1 + d[i] as usize; // scid
+        let t = varint(&d, &mut i).unwrap();
+        i += t; // token
+        let at = i;
+        let len = varint(&d, &mut i).unwrap();
+        assert!(len > 3, "fixture layout changed");
+        for l in 0..4u8 {
+            d[at..i].fill(0);
+            d[i - 1] = l; // 1- or 2-byte varint holding l
+            assert!(crypto_frames(&d).is_err(), "len {l}");
+        }
     }
 }
