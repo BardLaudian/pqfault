@@ -1,0 +1,20 @@
+name: pqfault
+description: Start a hostile TLS fixture (pqfault) in the background for the rest of the job.
+inputs:
+  args:
+    description: Arguments for pqfault, e.g. "serve --persona first-segment-only" or "run scenarios/traefik-like.toml".
+    required: true
+  wait-port:
+    description: Port to wait for before the step ends.
+    default: "4433"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: cargo build --release --manifest-path "${{ github.action_path }}/Cargo.toml"
+    - shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        nohup target/release/pqfault ${{ inputs.args }} > "$RUNNER_TEMP/pqfault.log" 2>&1 &
+        for _ in $(seq 50); do (echo > /dev/tcp/127.0.0.1/${{ inputs.wait-port }}) 2>/dev/null && exit 0; sleep 0.1; done
+        cat "$RUNNER_TEMP/pqfault.log"; exit 1

@@ -1,0 +1,5 @@
+# Middlebox that resets any ClientHello not complete in the first TCP segment
+# (what a 1510 B X25519MLKEM768 ClientHello triggers).
+mode = "serve"
+persona = "first-segment-only"
+listen = "127.0.0.1:4433"

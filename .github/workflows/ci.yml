@@ -8,3 +8,22 @@ jobs:
       - run: rustup component add clippy
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings
+
+  # A real Go client (ML-KEM by default) against the first-segment-only persona,
+  # with and without ML-KEM: this is the Traefik/FortiGate symptom.
+  interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - uses: ./
+        with:
+          args: serve --persona first-segment-only
+      - working-directory: tests/interop
+        run: |
+          go run . 127.0.0.1:4433 | tee mlkem.txt
+          GODEBUG=tlsmlkem=0 go run . 127.0.0.1:4433 | tee classic.txt
+          grep -q "connection reset" mlkem.txt
+          grep -q "handshake failure" classic.txt

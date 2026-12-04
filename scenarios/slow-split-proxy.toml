@@ -1,0 +1,5 @@
+# Forward the ClientHello in 200 B writes, 50 ms apart, to a real server.
+mode = "proxy"
+upstream = "127.0.0.1:8443"
+split = 200
+delay_ms = 50

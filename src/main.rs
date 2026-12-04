@@ -2,6 +2,8 @@ mod analyze;
 mod hello;
 mod pcap;
 mod proxy;
+mod replay;
+mod scenario;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hello::ClientHello;
@@ -60,6 +62,17 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Run a scenario file (TOML): `mode = "serve"` or `mode = "proxy"` plus the same options as the flags.
+    Run { file: std::path::PathBuf },
+    /// Send the ClientHello captured in a pcap (same segmentation) to a target and show how it answers.
+    Replay {
+        pcap: std::path::PathBuf,
+        #[arg(long)]
+        target: String,
+        /// Which flow of the capture (0 = first with a ClientHello).
+        #[arg(long, default_value_t = 0)]
+        flow: usize,
+    },
     /// Reassemble the TCP flows of a classic pcap and diagnose why each TLS handshake failed.
     Analyze {
         pcap: std::path::PathBuf,
@@ -69,7 +82,7 @@ enum Cmd {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, ValueEnum, Serialize)]
+#[derive(Clone, Copy, PartialEq, ValueEnum, Serialize, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Persona {
     /// Read the ClientHello, report, close. Never answers.
@@ -228,20 +241,12 @@ fn print_text(r: &Report) {
     }
 }
 
-#[tokio::main]
-async fn main() -> std::io::Result<()> {
-    let (listen, persona, first_segment_bytes, json) = match Cli::parse().cmd {
-        Cmd::Serve { listen, persona, first_segment_bytes, json } => (listen, persona, first_segment_bytes, json),
-        Cmd::Proxy { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json } => {
-            return proxy::run(proxy::Opts { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json }).await;
-        }
-        Cmd::Analyze { pcap, json } => {
-            return analyze::run(&pcap, json).map_err(|e| {
-                eprintln!("error: {e}");
-                std::process::exit(1)
-            });
-        }
-    };
+fn die(e: impl std::fmt::Display) -> ! {
+    eprintln!("error: {e}");
+    std::process::exit(1)
+}
+
+async fn serve(listen: String, persona: Persona, first_segment_bytes: usize, json: bool) -> std::io::Result<()> {
     let cfg: &'static Cfg = Box::leak(Box::new(Cfg { persona, first_segment_bytes }));
     let l = TcpListener::bind(&listen).await?;
     eprintln!("pqfault listening on {listen} (persona: {})", name(persona));
@@ -252,6 +257,28 @@ async fn main() -> std::io::Result<()> {
             let r = handle(s, peer.to_string(), cfg).await;
             if json { println!("{}", serde_json::to_string(&r).unwrap()) } else { print_text(&r) }
         });
+    }
+}
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    match Cli::parse().cmd {
+        Cmd::Serve { listen, persona, first_segment_bytes, json } => serve(listen, persona, first_segment_bytes, json).await,
+        Cmd::Proxy { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json } => {
+            proxy::run(proxy::Opts { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json }).await
+        }
+        Cmd::Run { file } => match scenario::load(&file).unwrap_or_else(|e| die(e)) {
+            scenario::Scenario::Serve { listen, persona, first_segment_bytes, json } => serve(listen, persona, first_segment_bytes, json).await,
+            scenario::Scenario::Proxy(o) => proxy::run(o).await,
+        },
+        Cmd::Replay { pcap, target, flow } => {
+            replay::run(&pcap, &target, flow).await.unwrap_or_else(|e| die(e));
+            Ok(())
+        }
+        Cmd::Analyze { pcap, json } => {
+            analyze::run(&pcap, json).unwrap_or_else(|e| die(e));
+            Ok(())
+        }
     }
 }
 

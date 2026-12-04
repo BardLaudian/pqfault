@@ -8,6 +8,8 @@ use tokio::{
     time::sleep,
 };
 
+#[derive(serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Opts {
     pub listen: String,
     pub upstream: String,
@@ -99,6 +101,12 @@ async fn handle(mut c: TcpStream, peer: String, o: &Opts) -> Report {
         Err(e) => r.error = Some(e.to_string()),
     }
     r
+}
+
+impl Default for Opts {
+    fn default() -> Self {
+        Opts { listen: "127.0.0.1:4433".into(), upstream: String::new(), split: None, delay_ms: 0, strip_pq: false, reset_unknown_group: false, first_segment_bytes: None, json: false }
+    }
 }
 
 pub async fn run(o: Opts) -> std::io::Result<()> {

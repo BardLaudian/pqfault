@@ -83,3 +83,45 @@ Limits:
 - `--first-segment-bytes` cuts by size, not by real segments.
 - `--strip-pq` rewrites the ClientHello without terminating TLS, so it models a non-decrypting stripper. A
   decrypting firewall (PAN-OS) re-originates the handshake and would not fail this way. One record only (<= 16 KiB).
+
+## `run <scenario.toml>`
+
+The same options as the flags, in a file you can commit. `mode` is `serve` or `proxy`; unknown keys are errors.
+Examples in [`scenarios/`](scenarios/).
+
+```toml
+mode = "serve"
+persona = "first-segment-only"
+listen = "127.0.0.1:4433"
+```
+
+## `replay <pcap> --target host:port [--flow N]`
+
+Resends the first ClientHello of a capture (flow N with a ClientHello) with the segmentation it had in the
+capture, and prints how the target answers (`ServerHello`, `alert`, `RST`, `FIN`, timeout). It sends only the
+first flight, so the handshake never completes; it is for reproducing what a middlebox does to that ClientHello.
+The 20 ms pause between segments is a guess to keep the kernel from merging them; check with `tcpdump`.
+
+## Docker
+
+```sh
+docker build -t pqfault .
+docker run --rm --network host pqfault            # first-segment-only on :4433
+docker run --rm --network host pqfault run /scenarios/legacy-firewall.toml
+```
+
+Use `--network host` (or another container on the same network) when you test resets: with `-p` the
+docker proxy swallows the RST and the client sees an EOF.
+
+## GitHub Action
+
+```yaml
+- uses: BardLaudian/pqfault@v0.5.0
+  with:
+    args: serve --persona first-segment-only
+- run: go run ./client 127.0.0.1:4433                       # expect: connection reset (ML-KEM)
+- run: GODEBUG=tlsmlkem=0 go run ./client 127.0.0.1:4433    # expect: handshake failure (classical)
+```
+
+It builds pqfault, starts it in the background and waits for the port. This repo's own `interop` job does
+exactly that with `tests/interop`.

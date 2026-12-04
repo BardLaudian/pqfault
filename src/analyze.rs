@@ -58,13 +58,14 @@ impl Dir {
 }
 
 #[derive(Debug, PartialEq)]
-enum Ev {
+pub enum Ev {
     Hrr(u16),
     Hello(u16),
     Alert(u8, u8),
     Data,
     Rst,
     Fin,
+    Timeout,
 }
 
 fn alert_name(d: u8) -> String {
@@ -82,7 +83,7 @@ fn alert_name(d: u8) -> String {
 }
 
 impl Ev {
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         match self {
             Ev::Hrr(g) => format!("HelloRetryRequest({})", hello::group_name(*g)),
             Ev::Hello(g) => format!("ServerHello({})", hello::group_name(*g)),
@@ -90,6 +91,7 @@ impl Ev {
             Ev::Data => "encrypted data".into(),
             Ev::Rst => "RST".into(),
             Ev::Fin => "FIN".into(),
+            Ev::Timeout => "no answer (timeout)".into(),
         }
     }
 }
@@ -113,7 +115,7 @@ fn server_hello(m: &[u8]) -> Option<(bool, u16)> {
     None
 }
 
-fn server_events(mut s: &[u8]) -> Vec<Ev> {
+pub fn server_events(mut s: &[u8]) -> Vec<Ev> {
     let mut v = Vec::new();
     while s.len() >= 5 {
         let n = (u16::from_be_bytes([s[3], s[4]]) as usize).min(s.len() - 5);
@@ -136,7 +138,10 @@ pub struct Flow {
     #[serde(flatten)]
     hello: Option<ClientHello>,
     /// TCP payload sizes that carried the first ClientHello (first transmissions only).
-    hello_segments: Vec<usize>,
+    pub hello_segments: Vec<usize>,
+    /// Raw first ClientHello record(s), for `replay`.
+    #[serde(skip)]
+    pub raw_hello: Vec<u8>,
     retransmissions: usize,
     /// What the client did after the HelloRetryRequest, if any.
     hello2: Option<ClientHello>,
@@ -184,6 +189,7 @@ fn analyze_flow(client: Ep, server: Ep, pkts: &[&Packet]) -> Flow {
     Flow {
         client: format!("{}:{}", client.0, client.1),
         server: format!("{}:{}", server.0, server.1),
+        raw_hello: hello.as_ref().map_or(vec![], |h| cs[..h.consumed].to_vec()),
         hello,
         hello_segments,
         retransmissions: c.retrans,

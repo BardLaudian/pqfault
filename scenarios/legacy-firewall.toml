@@ -1,0 +1,3 @@
+# Legacy firewall: RST on any key share group it does not know (ML-KEM).
+mode = "serve"
+persona = "reset-unknown-group"
