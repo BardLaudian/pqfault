@@ -23,18 +23,21 @@ pub enum QuicPersona {
     FirstDatagramOnly,
 }
 
-fn label(secret: &[u8], l: &str, len: u16) -> Vec<u8> {
+fn label(secret: &[u8], l: &str, len: u16) -> Result<Vec<u8>, String> {
     let info = [&len.to_be_bytes()[..], &[(6 + l.len()) as u8], b"tls13 ", l.as_bytes(), &[0]].concat();
     let mut out = vec![0; len as usize];
-    Hkdf::<Sha256>::from_prk(secret).unwrap().expand(&info, &mut out).unwrap();
-    out
+    let kdf = |_| "HKDF failed".to_string();
+    Hkdf::<Sha256>::from_prk(secret).map_err(|e| kdf(e.to_string()))?.expand(&info, &mut out).map_err(|e| kdf(e.to_string()))?;
+    Ok(out)
 }
 
 /// (key, iv, hp) of the client's Initial packets.
-fn client_keys(dcid: &[u8]) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+type Keys = (Vec<u8>, Vec<u8>, Vec<u8>);
+
+fn client_keys(dcid: &[u8]) -> Result<Keys, String> {
     let (initial, _) = Hkdf::<Sha256>::extract(Some(&SALT_V1), dcid);
-    let cs = label(&initial, "client in", 32);
-    (label(&cs, "quic key", 16), label(&cs, "quic iv", 12), label(&cs, "quic hp", 16))
+    let cs = label(&initial, "client in", 32)?;
+    Ok((label(&cs, "quic key", 16)?, label(&cs, "quic iv", 12)?, label(&cs, "quic hp", 16)?))
 }
 
 fn varint(b: &[u8], i: &mut usize) -> Option<usize> {
@@ -64,10 +67,10 @@ pub fn crypto_frames(d: &[u8]) -> Result<Vec<(usize, Vec<u8>)>, String> {
     let len = varint(d, &mut i).ok_or_else(bad)?;
     let pn_off = i;
     let end = pn_off.checked_add(len).filter(|e| *e <= d.len()).ok_or_else(bad)?;
-    let (key, iv, hp) = client_keys(dcid);
+    let (key, iv, hp) = client_keys(dcid)?;
     let sample = d.get(pn_off + 4..pn_off + 20).ok_or_else(bad)?;
-    let mut mask = aes::Block::try_from(sample).unwrap();
-    aes::Aes128::new_from_slice(&hp).unwrap().encrypt_block(&mut mask);
+    let mut mask = aes::Block::try_from(sample).map_err(|_| bad())?; // 16 bytes by the get() above, kept fallible
+    aes::Aes128::new_from_slice(&hp).map_err(|_| "bad header protection key")?.encrypt_block(&mut mask);
     let first = d[0] ^ (mask[0] & 0x0f);
     let pn_len = (first & 3) as usize + 1;
     let mut header = d[..pn_off + pn_len].to_vec();
@@ -78,8 +81,8 @@ pub fn crypto_frames(d: &[u8]) -> Result<Vec<(usize, Vec<u8>)>, String> {
         nonce[12 - pn_len + k] ^= header[pn_off + k];
     }
     let plain = Aes128Gcm::new_from_slice(&key)
-        .unwrap()
-        .decrypt(&<[u8; 12]>::try_from(&nonce[..]).unwrap().into(), aes_gcm::aead::Payload { msg: d.get(pn_off + pn_len..end).ok_or_else(bad)?, aad: &header })
+        .map_err(|_| "bad AEAD key")?
+        .decrypt(&<[u8; 12]>::try_from(&nonce[..]).map_err(|_| "bad AEAD nonce")?.into(), aes_gcm::aead::Payload { msg: d.get(pn_off + pn_len..end).ok_or_else(bad)?, aad: &header })
         .map_err(|_| "Initial packet failed to decrypt".to_string())?;
     let (mut p, mut out) = (0, vec![]);
     while p < plain.len() {
@@ -122,7 +125,7 @@ struct Report {
 
 fn print(r: &Report, json: bool) {
     if json {
-        return println!("{}", serde_json::to_string(r).unwrap());
+        return println!("{}", serde_json::to_string(r).expect("Report holds only strings and numbers, which always serialize"));
     }
     println!("== {}  quic  datagrams: {:?}\n   action: {}", r.peer, r.datagrams, r.action);
     if let Some(h) = &r.hello {
@@ -183,7 +186,7 @@ mod tests {
 
     #[test]
     fn rfc9001_a1_keys() {
-        let (key, iv, hp) = client_keys(&[0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08]);
+        let (key, iv, hp) = client_keys(&[0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08]).unwrap();
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         assert_eq!(hex(&key), "1f369613dd76d5467730efcbe3b1a22d");
         assert_eq!(hex(&iv), "fa044b2f42a3fd3b46fb255c");
@@ -233,6 +236,22 @@ mod tests {
             d[at..i].fill(0);
             d[i - 1] = l; // 1- or 2-byte varint holding l
             assert!(crypto_frames(&d).is_err(), "len {l}");
+        }
+    }
+
+    /// Truncated and corrupted real datagrams must come back as Ok or Err, never panic.
+    #[test]
+    fn truncated_and_corrupted_datagrams_do_not_panic() {
+        let d = include_bytes!("../tests/fixtures/quic-mlkem-1.bin");
+        for n in 0..d.len() {
+            let _ = crypto_frames(&d[..n]);
+        }
+        for i in 0..64 {
+            for x in [0x00, 0xff, 0x80, 0x01] {
+                let mut m = d.to_vec();
+                m[i] ^= x;
+                let _ = crypto_frames(&m);
+            }
         }
     }
 }
