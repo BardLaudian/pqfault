@@ -1,0 +1,187 @@
+# Interop results
+
+What pqfault was run against, and what the repository can back up. **Date** is the commit that added the evidence.
+Everything ran on one machine (Linux, Docker, loopback or network namespaces), not on a production network.
+
+## Backed by evidence in the repository
+
+| Client / server | Version | Result | Evidence | Date |
+|---|---|---|---|---|
+| Go `crypto/tls` client vs `first-segment-only` | Go 1.27 | ML-KEM hello (1510 B) is reset; with `GODEBUG=tlsmlkem=0` (288 B) it gets `handshake_failure` | `tests/fixtures/go-mlkem.bin`, `go-classical.bin`, `go-mlkem-reset.pcap`, `go-classical-alert.pcap`; the CI `interop` job reruns it on every push | 2026-12-04 |
+| Go client vs `sink` and `hrr` | Go 1.27 | captured ClientHello and server reaction | `go-mlkem-sink.pcap`, `go-mlkem-hrr.pcap` | 2026-12-04 |
+| OpenSSL 3.5 client vs `hrr` persona | OpenSSL 3.5.10 | valid HelloRetryRequest round trip (307 B first hello with only an x25519 share, then 1491 B with ML-KEM) | `openssl-hrr.pcap` | 2026-12-04 |
+| Traefik, HelloRetryRequest | Traefik 3.8, clients OpenSSL 3.5 / curl 8.23 | answers with an HRR for X25519MLKEM768; both clients retry and finish with X25519MLKEM768 (`hrr-ok`) | `traefik-hrr.pcap` | 2026-12-04 |
+| Chromium vs `reset-unknown-group` | Chromium 158 | sends ML-KEM by default (1899-1995 B), gets `ERR_CONNECTION_RESET` | `chromium-mlkem-reset.pcap` | 2026-12-04 |
+| Firefox vs `reset-unknown-group` | Firefox 161 | sends ML-KEM by default (1858-1869 B), reset (seen on the server side; headless Firefox reports no error) | `firefox-mlkem-reset.pcap` | 2026-12-04 |
+| Path MTU split through WireGuard | WireGuard, `wg0` MTU 1420 | the 1510 B hello travels as two segments [1368, 142]; `analyze` says `reset-split-hello` | `wireguard-mtu-split.pcap` | 2026-12-04 |
+| quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
+
+## Unverified: run by hand, no evidence in the repository
+
+These were run during development and I reported what I saw, but the configs and captures were not saved, so you cannot
+reproduce them from this repository. Treat them as observations, not results.
+
+| Client / server | Version | What was observed |
+|---|---|---|
+| OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
+| `pqfault proxy` in front of Traefik, HAProxy, nginx, Apache, Caddy, Envoy (new and old versions) | see the table below | none of them breaks on a split ClientHello; old ones fall back to X25519 |
+| `pqfault proxy` in front of Traefik with the HRR flow | Traefik 3.8 | HRR still completes with `--split`, `--reset-unknown-group`, `--first-segment-bytes`; `--strip-pq` gives `bad record MAC` |
+| Squid as an inspecting proxy | Squid 7.8 | handles a 1.5 KB ML-KEM hello when peeking, splicing or bumping; once it re-originates the connection it offers ML-KEM to the origin whatever the client offered |
+| Tailscale | 1.104.7 with Headscale 0.29.8 | personas behave as on loopback; the split could not be captured (MSS 1240 is the only evidence) |
+| cloudflared (TLS client only, `--edge`) | 2026.12.0 | ClientHello 1467-1470 B over TCP and 1502-1511 B over QUIC; offers only X25519MLKEM768 and secp256r1; failure messages per persona |
+| Firefox with ML-KEM off | Firefox 161 | 647 B hello, passes `first-segment-only` |
+
+Not tested at all: a FortiGate or any other commercial middlebox, browsers over QUIC, QUIC v2, pcapng captures.
+
+## Details
+
+The notes below are the full write-ups. The first group is backed by the fixtures above; the second is the unverified one.
+
+### Backed by evidence
+
+#### Go 1.27 (`crypto/tls`)
+
+The Go ClientHello with X25519MLKEM768 is 1510 B (`tests/fixtures/go-mlkem.bin`); with
+`GODEBUG=tlsmlkem=0` it is 288 B (`go-classical.bin`). Against `first-segment-only`:
+
+- default Go: `connection reset by peer`
+- `GODEBUG=tlsmlkem=0`: `remote error: tls: handshake failure` (it passed the check)
+
+#### Chromium 158 and Firefox 161
+
+Both send X25519MLKEM768 by default, in a ClientHello of 1.9 KB (Chromium 1899-1995 B, random padding and
+GREASE; Firefox 1858-1869 B). Against `first-segment-only` and `reset-unknown-group` Chromium gets
+`ERR_CONNECTION_RESET`. Firefox is reset too: I only saw that on the server side, because headless Firefox
+does not report the error. (Unverified, no capture:) with ML-KEM off in Firefox (`security.tls.enable_kyber=false`) the ClientHello is
+647 B and it passes the `first-segment-only` check. Chromium 158 has no flag or policy left to turn ML-KEM off,
+so there is no classical Chromium result. Captures: `tests/fixtures/{chromium,firefox}-mlkem-reset.pcap`
+(loopback, so one segment each).
+
+#### Through WireGuard (real segmentation from the path MTU)
+
+WireGuard itself has no TLS handshake to inspect, so there is nothing for pqfault to break in it. It is useful for
+something else: a path with a smaller MTU splits the ClientHello for real. Two network namespaces joined by a
+WireGuard tunnel (`wg0` MTU 1420), `serve` on one side, the Go client on the other, capture on `wg0`:
+
+- The 1510 B ML-KEM ClientHello travels in **two segments, [1368, 142]**; the 288 B classical one in one.
+  `analyze` reads the capture (raw IP link type) and says `reset-split-hello` for `first-segment-only` and
+  `server-alert` for the classical client, as on loopback. Capture: `tests/fixtures/wireguard-mtu-split.pcap`.
+- The server's `reads` still showed `[1510]`: the kernel coalesced the two segments before `read()`, which is the
+  limit already noted for `serve`. Use the capture, not `reads`, to see real segment boundaries.
+- A tunnel MTU of 1420 leaves 1368 B in the first segment, under the 1460 B that `first-segment-only` assumes, so
+  a middlebox that only reads the first segment could fail on a ClientHello between 1369 and 1460 B (inference, not tested).
+
+#### Traefik and HelloRetryRequest
+
+A client that advertises ML-KEM but only sends an x25519 key share (`openssl s_client -groups X25519:X25519MLKEM768`,
+`curl --curves X25519:X25519MLKEM768`) makes Traefik 3.8 (Go 1.27) answer with a HelloRetryRequest for X25519MLKEM768.
+Both clients retry and finish the handshake with **X25519MLKEM768**; `analyze` calls it `hrr-ok` and reads
+`HelloRetryRequest > ServerHello > encrypted data`. This is the first complete HRR capture against a real server:
+`tests/fixtures/traefik-hrr.pcap` (loopback; the third flow in it is the default ClientHello, with no HRR).
+
+(Unverified, see the table above: no config or capture of the proxy run is in the repository.) Through `pqfault proxy` in front of Traefik, the HRR handshake still completes with `--split 100 --delay-ms 20`,
+`--reset-unknown-group` and `--first-segment-bytes 1460`: the first ClientHello (307 B, x25519 share only) is small
+and has no unknown key share. `--strip-pq` removes ML-KEM from the first ClientHello, so openssl fails with
+`bad record MAC`; curl failed too, I did not record its error text.
+
+Limit: the proxy applies its faults to the first ClientHello of a connection only. The retry after the HRR (1.4 KB,
+with the ML-KEM share) goes through untouched, so a device that resets the *second* ClientHello is not modelled.
+
+
+### Unverified
+
+#### Observed: OpenSSL 3.5.10 and curl 8.23 (Alpine)
+
+Both send X25519MLKEM768 by default: a 1542 B ClientHello (curl, 517 B with `--curves X25519`; `openssl s_client`
+1546 B written). Against the personas:
+
+| persona | default (ML-KEM) | classical (`-groups X25519` / `--curves X25519`) |
+|---|---|---|
+| `first-segment-only` | `connection reset by peer` (openssl `errno=104`) | `handshake failure` alert |
+| `reset-unknown-group` | `connection reset by peer` | closed (EOF) |
+| `hrr` | `bad key share`: both already sent the ML-KEM share, so the HRR is a protocol violation | same |
+| `hrr`, with `-groups X25519:X25519MLKEM768` / `--curves X25519:X25519MLKEM768` | retries with a 1491 B ClientHello carrying the ML-KEM share | |
+
+The last row is a valid HelloRetryRequest round trip (first ClientHello 307 B with only an x25519 share);
+`tests/fixtures/openssl-hrr.pcap` is the capture. The system OpenSSL 3.0 and curl 8.5 have no ML-KEM.
+
+#### Observed: in front of a real Traefik, HAProxy, nginx, Apache, Caddy and Envoy
+
+`pqfault proxy` between the clients and a real Traefik, HAProxy, nginx, Apache httpd, Caddy or Envoy (TLS termination),
+Go and OpenSSL 3.5 / curl 8.23 clients with ML-KEM on and off.
+
+| Traefik | Go in it | no fault, `--split 200 --delay-ms 50` | `--reset-unknown-group`, `--first-segment-bytes 1460` | `--strip-pq` |
+|---|---|---|---|---|
+| 3.8.0 | 1.27.4 | ok, **X25519MLKEM768** (also with 1-byte writes) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
+| 2.10.7 | 1.21.5 (no ML-KEM) | ok, falls back to **X25519** | ML-KEM clients reset | not run |
+| HAProxy 3.5.0 | OpenSSL 3.5.9 | ok, **X25519MLKEM768** (also `--split 20 --delay-ms 2`) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
+| HAProxy 2.8.33 | OpenSSL 3.5.9 | ok, **X25519MLKEM768** | ML-KEM clients reset | not run |
+| nginx 1.31.10 | OpenSSL 3.5.9 | ok, **X25519MLKEM768** (also `--split 20 --delay-ms 2`) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
+| nginx 1.18.0 | OpenSSL 1.1.1d (2019, no ML-KEM) | ok, falls back to **X25519** (also `--split 20 --delay-ms 2`) | not run | not run |
+| Apache 2.4.71 | OpenSSL 3.5.9 | ok, **X25519MLKEM768** (also `--split 20 --delay-ms 2`) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
+| Apache 2.4.46 | OpenSSL 1.1.1d (no ML-KEM) | ok, falls back to **X25519** (also `--split 20 --delay-ms 2`) | not run | not run |
+| Caddy 2.11.9 | Go 1.27 | ok, **X25519MLKEM768** (also `--split 1`) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
+| Caddy 2.6.4 | Go 1.20 (no ML-KEM) | ok, falls back to **X25519** (also `--split 20 --delay-ms 2`) | not run | not run |
+| Envoy 1.40.2 | BoringSSL | ok, **X25519MLKEM768** (also `--split 1`) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
+| Envoy 1.27.0 | BoringSSL (2023, no ML-KEM) | ok, falls back to **X25519** (also `--split 20 --delay-ms 2`) | not run | not run |
+
+So none of them is the problem: a ClientHello split across segments is reassembled fine, and an old
+Traefik, nginx, Apache, Caddy or Envoy that does not know ML-KEM ignores the group and negotiates X25519. The failures need something in
+front of it that inspects the ClientHello, which is what the faults model; this test does not show that such a
+device exists on your path. (`--split 1 --delay-ms 5` made curl time out, only because 1510 writes take 7.5 s.)
+
+#### Observed: through Tailscale
+
+Two real Tailscale 1.104.7 nodes (kernel TUN mode, `TS_USERSPACE=false`) joined to a local Headscale 0.29.8 control
+server (no Tailscale account), `serve` on one node and the Go client on the other, over the direct path.
+`tailscale0` has MTU 1280 and the TCP handshake negotiates **MSS 1240**, so any ClientHello over 1240 B (the
+1510 B ML-KEM one) has to be split in two; that is 128 B less room than the WireGuard example above.
+
+- The personas behave as on loopback through the tunnel: `first-segment-only` resets the ML-KEM client and sends
+  `handshake_failure` to the classical one; `sink` gets EOF for both.
+- **I could not capture the split.** On `tailscale0` the ClientHello shows up as one 1510 B segment (the TUN merges
+  segments, the TSO/GSO caveat from `analyze`), and on `eth0` the UDP packets are offload super-packets (one is 1680 B,
+  over the 1500 MTU), so their sizes say nothing either. The MSS is the only direct evidence. No fixture was added.
+- Not tested: DERP relays, subnet routers, `tailscale serve` or Funnel, which need a real control plane and certificates.
+
+#### Observed: cloudflared (as a TLS client only)
+
+cloudflared 2026.12.0 (Go 1.27.4) is a tunnel client: its job is to dial Cloudflare's edge, which needs an account
+or exposes a local service to the internet, so the tunnel itself was **not** tested. What I could observe is its TLS
+client. cloudflared has a hidden `--edge host:port` flag (meant for Cloudflare's own testing); I pointed it at pqfault
+with a made-up token, on a Docker network with no route out (`--internal`), so nothing reached Cloudflare.
+
+What it sends (`sink`, `quic`): **only `X25519MLKEM768` and `secp256r1`** in supported_groups (no x25519) and a single key
+share, the 1216 B ML-KEM one. Its own log lists a third curve ID (65074) that was not in the ClientHello.
+
+| transport | ClientHello | persona | what cloudflared reports |
+|---|---|---|---|
+| TCP (`--protocol http2`), SNI `h2.cftunnel.com` | 1467 B (`probe.cftunnel.com`: 1470 B) | `sink` | `TLS handshake with edge error: EOF` |
+| TCP | same | `first-segment-only`, `reset-unknown-group` | `TLS handshake with edge error: ... connection reset by peer` |
+| QUIC (`--protocol quic`), SNI `quic.cftunnel.com` | 1511 B (probe: 1502 B) in two 1252 B Initial datagrams | `quic` `sink` | reads the ClientHello fine, never answered: `timeout: no recent network activity` |
+| QUIC | same | `quic` `first-datagram-only` | same timeout, the flow is dropped |
+| default `auto`, QUIC dropped and TCP reset | | both personas at once | tries QUIC, then TCP: the server saw 3 dropped QUIC flows and 3 reset TCP connections in 40 s |
+
+The TCP ClientHello is only 7-10 B over the 1460 B that `first-segment-only` assumes, so a device that really keeps
+only the first segment sits right at the edge for this client. It never sends an x25519 share, so a server or
+middlebox without ML-KEM would have to answer a HelloRetryRequest for P-256 (inference, not tested).
+
+cloudflared retried in a tight loop here, hundreds of attempts per second with no backoff I could see. `--edge` is a
+test path, so do not read that as how it behaves against the real edge. Not tested: the real edge, the HTTP/2 or QUIC
+data path, WARP, `cloudflared access`.
+
+#### Observed: Squid (an inspecting proxy)
+
+Squid 7.8 (OpenSSL 3.5, `http_port ... ssl-bump`) as a forward proxy, curl 8.23 through `CONNECT`, with
+`pqfault proxy` between Squid and a Caddy origin so the faults hit Squid's leg to the origin.
+
+| Squid `ssl_bump` | what Squid sends to the origin | no fault, `--split 200 --delay-ms 20` | `--reset-unknown-group`, `--first-segment-bytes 1460`, `--strip-pq` |
+|---|---|---|---|
+| `peek` + `splice` | the client's own bytes, untouched | ok: X25519MLKEM768 for ML-KEM curl, x25519 for `--curves X25519` | ML-KEM curl fails, classical curl ok |
+| `peek` + `stare` + `splice`, or `bump` | **its own** ClientHello (OpenSSL default: 1552 B, ML-KEM offered) | ok, same curves | **503 from Squid for ML-KEM and classical clients alike** |
+
+Two things worth knowing. Squid handles a 1.5 KB ML-KEM ClientHello when it peeks, splices or bumps it, with no
+problems. But once Squid re-originates the connection it offers ML-KEM to the origin whatever the client
+offered, so a path that breaks on ML-KEM breaks classical clients behind it too. I did not test limiting
+Squid's outgoing groups (`tls_outgoing_options`). Squid also needed `sslproxy_cert_error allow all` for my
+self-signed origin; without it every bumped request was a 503 and looked like an ML-KEM problem when it was not.
