@@ -5,9 +5,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: rustup component add clippy
+      - run: rustup component add clippy rustfmt
+      - run: cargo fmt --check
       - run: cargo test
       - run: cargo clippy --all-targets -- -D warnings
+
+  # Known vulnerabilities in the dependency tree (RustSec advisory database).
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
 
   # A real Go client (ML-KEM by default) against the first-segment-only persona,
   # with and without ML-KEM: this is the Traefik/FortiGate symptom.
