@@ -165,6 +165,20 @@ Traefik, nginx, Apache, Caddy or Envoy that does not know ML-KEM ignores the gro
 front of it that inspects the ClientHello, which is what the faults model; this test does not show that such a
 device exists on your path. (`--split 1 --delay-ms 5` made curl time out, only because 1510 writes take 7.5 s.)
 
+### Verified through WireGuard (real segmentation from the path MTU)
+
+WireGuard itself has no TLS handshake to inspect, so there is nothing for pqfault to break in it. It is useful for
+something else: a path with a smaller MTU splits the ClientHello for real. Two network namespaces joined by a
+WireGuard tunnel (`wg0` MTU 1420), `serve` on one side, the Go client on the other, capture on `wg0`:
+
+- The 1510 B ML-KEM ClientHello travels in **two segments, [1368, 142]**; the 288 B classical one in one.
+  `analyze` reads the capture (raw IP link type) and says `reset-split-hello` for `first-segment-only` and
+  `server-alert` for the classical client, as on loopback. Capture: `tests/fixtures/wireguard-mtu-split.pcap`.
+- The server's `reads` still showed `[1510]`: the kernel coalesced the two segments before `read()`, which is the
+  limit already noted for `serve`. Use the capture, not `reads`, to see real segment boundaries.
+- A tunnel MTU of 1420 leaves 1368 B in the first segment, under the 1460 B that `first-segment-only` assumes, so
+  a middlebox that only reads the first segment could fail on a ClientHello between 1369 and 1460 B (inference, not tested).
+
 ### Verified with Squid (the first real inspecting middlebox)
 
 Squid 7.8 (OpenSSL 3.5, `http_port ... ssl-bump`) as a forward proxy, curl 8.23 through `CONNECT`, with

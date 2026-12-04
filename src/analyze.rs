@@ -413,4 +413,13 @@ mod tests {
             }
         }
     }
+
+    /// Real segmentation from the path MTU: two netns joined by WireGuard (wg0 MTU 1420), captured on wg0 (raw IP link type).
+    #[test]
+    fn real_wireguard_mtu_split() {
+        let flows = analyze(include_bytes!("../tests/fixtures/wireguard-mtu-split.pcap")).unwrap();
+        assert_eq!(flows.len(), 2);
+        assert_eq!((flows[0].hello_segments.as_slice(), flows[0].verdict), (&[1368, 142][..], "reset-split-hello"));
+        assert_eq!((flows[1].hello_segments.as_slice(), flows[1].verdict), (&[288][..], "server-alert"));
+    }
 }
