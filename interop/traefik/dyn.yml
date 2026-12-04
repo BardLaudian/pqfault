@@ -1,0 +1,12 @@
+http:
+  routers:
+    r:
+      rule: "PathPrefix(`/`)"
+      entryPoints: [websecure]
+      service: s
+      tls: {}
+  services:
+    s:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:9000"

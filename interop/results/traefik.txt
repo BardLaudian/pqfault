@@ -1,0 +1,11 @@
+server: traefik:latest (3.8.0)
+client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
+pqfault: pqfault 1.0.5
+
+proxy fault                        | ML-KEM (curl default)  | classical (--curves X25519) | HRR (--curves X25519:X25519MLKEM768)
+(direct, no proxy)                 | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768
+none                               | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768
+--split 200 --delay-ms 50          | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768
+--reset-unknown-group              | curl: (35) Recv failure: Connection reset by peer | ok x25519                | ok X25519MLKEM768
+--first-segment-bytes 1460         | curl: (35) Recv failure: Connection reset by peer | ok x25519                | ok X25519MLKEM768
+--strip-pq                         | curl: (35) TLS connect error: error:0A000119:SSL routines::decryption  | ok x25519                | curl: (35) TLS connect error: error:0A000119:SSL routines::decryption 

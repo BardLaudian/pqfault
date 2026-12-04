@@ -14,6 +14,7 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | Chromium vs `reset-unknown-group` | Chromium 158 | sends ML-KEM by default (1899-1995 B), gets `ERR_CONNECTION_RESET` | `chromium-mlkem-reset.pcap` | 2026-12-04 |
 | Firefox vs `reset-unknown-group` | Firefox 161 | sends ML-KEM by default (1858-1869 B), reset (seen on the server side; headless Firefox reports no error) | `firefox-mlkem-reset.pcap` | 2026-12-04 |
 | Path MTU split through WireGuard | WireGuard, `wg0` MTU 1420 | the 1510 B hello travels as two segments [1368, 142]; `analyze` says `reset-split-hello` | `wireguard-mtu-split.pcap` | 2026-12-04 |
+| `pqfault proxy` in front of Traefik, HAProxy, nginx (current versions) | Traefik 3.8.0, HAProxy 3.5.0, nginx 1.31.10; curl 8.23 / OpenSSL 3.5.10 | no fault and `--split 200 --delay-ms 50`: X25519MLKEM768 negotiated; `--reset-unknown-group` and `--first-segment-bytes 1460`: ML-KEM client reset, classical ok; `--strip-pq`: `decryption failed or bad record mac`; HRR client survives everything except `--strip-pq` | `interop/run.sh <server>` (configs in `interop/`), output in `interop/results/{traefik,haproxy,nginx}.txt` | 2026-12-04 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
 ## Unverified: run by hand, no evidence in the repository
@@ -24,8 +25,7 @@ reproduce them from this repository. Treat them as observations, not results.
 | Client / server | Version | What was observed |
 |---|---|---|
 | OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
-| `pqfault proxy` in front of Traefik, HAProxy, nginx, Apache, Caddy, Envoy (new and old versions) | see the table below | none of them breaks on a split ClientHello; old ones fall back to X25519 |
-| `pqfault proxy` in front of Traefik with the HRR flow | Traefik 3.8 | HRR still completes with `--split`, `--reset-unknown-group`, `--first-segment-bytes`; `--strip-pq` gives `bad record MAC` |
+| `pqfault proxy` in front of Apache, Caddy, Envoy (new and old versions), and of the **old** Traefik 2.10, HAProxy 2.8, nginx 1.18 | see the table below | none of them breaks on a split ClientHello; old ones fall back to X25519 |
 | Squid as an inspecting proxy | Squid 7.8 | handles a 1.5 KB ML-KEM hello when peeking, splicing or bumping; once it re-originates the connection it offers ML-KEM to the origin whatever the client offered |
 | Tailscale | 1.104.7 with Headscale 0.29.8 | personas behave as on loopback; the split could not be captured (MSS 1240 is the only evidence) |
 | cloudflared (TLS client only, `--edge`) | 2026.12.0 | ClientHello 1467-1470 B over TCP and 1502-1511 B over QUIC; offers only X25519MLKEM768 and secp256r1; failure messages per persona |
@@ -79,16 +79,18 @@ Both clients retry and finish the handshake with **X25519MLKEM768**; `analyze` c
 `HelloRetryRequest > ServerHello > encrypted data`. This is the first complete HRR capture against a real server:
 `tests/fixtures/traefik-hrr.pcap` (loopback; the third flow in it is the default ClientHello, with no HRR).
 
-(Unverified, see the table above: no config or capture of the proxy run is in the repository.) Through `pqfault proxy` in front of Traefik, the HRR handshake still completes with `--split 100 --delay-ms 20`,
+Through `pqfault proxy` in front of Traefik (reproducible with `interop/run.sh traefik`, last column of its output), the HRR handshake still completes with `--split 100 --delay-ms 20`,
 `--reset-unknown-group` and `--first-segment-bytes 1460`: the first ClientHello (307 B, x25519 share only) is small
 and has no unknown key share. `--strip-pq` removes ML-KEM from the first ClientHello, so openssl fails with
-`bad record MAC`; curl failed too, I did not record its error text.
+`bad record MAC`; curl fails the same way (`decryption failed or bad record mac`).
 
 Limit: the proxy applies its faults to the first ClientHello of a connection only. The retry after the HRR (1.4 KB,
 with the ML-KEM share) goes through untouched, so a device that resets the *second* ClientHello is not modelled.
 
 
 ### Unverified
+
+The table of servers below mixes both: the Traefik 3.8, HAProxy 3.5 and nginx 1.31 rows are reproduced by `interop/run.sh` (see the evidence table); the rest, including every old version, is not.
 
 #### Observed: OpenSSL 3.5.10 and curl 8.23 (Alpine)
 
