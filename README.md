@@ -219,6 +219,22 @@ cloudflared retried in a tight loop here, hundreds of attempts per second with n
 test path, so do not read that as how it behaves against the real edge. Not tested: the real edge, the HTTP/2 or QUIC
 data path, WARP, `cloudflared access`.
 
+### Verified: Traefik and HelloRetryRequest
+
+A client that advertises ML-KEM but only sends an x25519 key share (`openssl s_client -groups X25519:X25519MLKEM768`,
+`curl --curves X25519:X25519MLKEM768`) makes Traefik 3.8 (Go 1.27) answer with a HelloRetryRequest for X25519MLKEM768.
+Both clients retry and finish the handshake with **X25519MLKEM768**; `analyze` calls it `hrr-ok` and reads
+`HelloRetryRequest > ServerHello > encrypted data`. This is the first complete HRR capture against a real server:
+`tests/fixtures/traefik-hrr.pcap` (loopback; the third flow in it is the default ClientHello, with no HRR).
+
+Through `pqfault proxy` in front of Traefik, the HRR handshake still completes with `--split 100 --delay-ms 20`,
+`--reset-unknown-group` and `--first-segment-bytes 1460`: the first ClientHello (307 B, x25519 share only) is small
+and has no unknown key share. `--strip-pq` removes ML-KEM from the first ClientHello, so openssl fails with
+`bad record MAC`; curl failed too, I did not record its error text.
+
+Limit: the proxy applies its faults to the first ClientHello of a connection only. The retry after the HRR (1.4 KB,
+with the ML-KEM share) goes through untouched, so a device that resets the *second* ClientHello is not modelled.
+
 ### Verified with Squid (the first real inspecting middlebox)
 
 Squid 7.8 (OpenSSL 3.5, `http_port ... ssl-bump`) as a forward proxy, curl 8.23 through `CONNECT`, with

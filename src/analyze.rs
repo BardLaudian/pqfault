@@ -422,4 +422,15 @@ mod tests {
         assert_eq!((flows[0].hello_segments.as_slice(), flows[0].verdict), (&[1368, 142][..], "reset-split-hello"));
         assert_eq!((flows[1].hello_segments.as_slice(), flows[1].verdict), (&[288][..], "server-alert"));
     }
+
+    /// Traefik 3.8 (Go 1.27) against OpenSSL 3.5 and curl 8.23 on loopback: x25519-only share + ML-KEM advertised makes
+    /// Traefik send a HelloRetryRequest and finish the handshake; the third flow is the default hello (no HRR).
+    #[test]
+    fn real_traefik_hrr_round_trip() {
+        let flows = analyze(include_bytes!("../tests/fixtures/traefik-hrr.pcap")).unwrap();
+        let v: Vec<_> = flows.iter().map(|f| f.verdict).collect();
+        assert_eq!(v, ["hrr-ok", "hrr-ok", "ok"]);
+        assert_eq!(flows[0].server_events, ["HelloRetryRequest(X25519MLKEM768)", "ServerHello(X25519MLKEM768)", "encrypted data", "RST"]);
+        assert!(flows[0].hello2.as_ref().unwrap().key_shares.iter().any(|k| k.id == 0x11EC));
+    }
 }
