@@ -214,12 +214,12 @@ mod tests {
     use super::*;
 
     /// Run one connection against `persona`; the client sends `hello` and returns what the server answers.
-    async fn run(persona: Persona, hello: &[u8]) -> (Report, std::io::Result<Vec<u8>>) {
+    async fn run(persona: Persona, seg: usize, hello: &[u8]) -> (Report, std::io::Result<Vec<u8>>) {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
         let srv = tokio::spawn(async move {
             let (s, p) = l.accept().await.unwrap();
-            handle(s, p.to_string(), &Cfg { persona, first_segment_bytes: 1000 }).await
+            handle(s, p.to_string(), &Cfg { persona, first_segment_bytes: seg }).await
         });
         let mut c = TcpStream::connect(addr).await.unwrap();
         c.write_all(hello).await.unwrap();
@@ -240,7 +240,7 @@ mod tests {
 
     #[tokio::test]
     async fn hrr_asks_for_mlkem_and_reads_second_hello() {
-        let (r, hrr) = run(Persona::Hrr, &hello::sample("x.test", &[(0x1D, 32)])).await;
+        let (r, hrr) = run(Persona::Hrr, 1460, &hello::sample("x.test", &[(0x1D, 32)])).await;
         let hrr = hrr.unwrap();
         assert_eq!(&hrr[..6], &[2, 0, 0, hrr.len() as u8 - 4, 3, 3]);
         assert_eq!(&hrr[hrr.len() - 2..], &MLKEM.to_be_bytes()); // key_share ext data is last
@@ -250,17 +250,42 @@ mod tests {
 
     #[tokio::test]
     async fn reset_unknown_group_resets_only_on_mlkem() {
-        let (r, res) = run(Persona::ResetUnknownGroup, &hello::sample("x.test", &[(MLKEM, 1216)])).await;
+        let (r, res) = run(Persona::ResetUnknownGroup, 1460, &hello::sample("x.test", &[(MLKEM, 1216)])).await;
         assert!(r.action.starts_with("RST") && res.is_err(), "{} {res:?}", r.action);
-        let (r, res) = run(Persona::ResetUnknownGroup, &hello::sample("x.test", &[(0x1D, 32)])).await;
+        let (r, res) = run(Persona::ResetUnknownGroup, 1460, &hello::sample("x.test", &[(0x1D, 32)])).await;
         assert_eq!((r.action.as_str(), res.unwrap()), ("closed", vec![]));
     }
 
     #[tokio::test]
     async fn first_segment_only_fails_on_big_hello_not_on_small() {
-        let (r, res) = run(Persona::FirstSegmentOnly, &hello::sample("x.test", &[(MLKEM, 1216), (0x1D, 32)])).await;
+        let (r, res) = run(Persona::FirstSegmentOnly, 1000, &hello::sample("x.test", &[(MLKEM, 1216), (0x1D, 32)])).await;
         assert!(r.action.starts_with("RST") && res.is_err(), "{} {res:?}", r.action);
-        let (r, res) = run(Persona::FirstSegmentOnly, &hello::sample("x.test", &[(0x1D, 32)])).await;
+        let (r, res) = run(Persona::FirstSegmentOnly, 1000, &hello::sample("x.test", &[(0x1D, 32)])).await;
         assert!(r.action.contains("handshake_failure") && res.unwrap() == ALERT_HANDSHAKE_FAILURE);
+    }
+
+    // Real captures from Go 1.27 (crypto/tls) over loopback; the second has GODEBUG=tlsmlkem=0.
+    const GO_MLKEM: &[u8] = include_bytes!("../tests/fixtures/go-mlkem.bin");
+    const GO_CLASSICAL: &[u8] = include_bytes!("../tests/fixtures/go-classical.bin");
+
+    #[test]
+    fn parses_real_go_captures() {
+        let h = hello::parse(GO_MLKEM).unwrap();
+        assert_eq!((h.sni.as_deref(), h.wire_bytes), (Some("capture.test"), 1510));
+        assert_eq!(h.groups[0], "X25519MLKEM768");
+        assert_eq!(h.key_shares.iter().map(|k| k.bytes).collect::<Vec<_>>(), [1216, 32]);
+        let h = hello::parse(GO_CLASSICAL).unwrap();
+        assert_eq!((h.groups.len(), h.wire_bytes), (4, 288));
+    }
+
+    /// The Traefik/FortiGate case: the real Go ClientHello (1510 B) does not fit one 1460 B segment.
+    #[tokio::test]
+    async fn real_go_hello_breaks_first_segment_only_unless_mlkem_disabled() {
+        let (r, res) = run(Persona::FirstSegmentOnly, 1460, GO_MLKEM).await;
+        assert!(r.action.starts_with("RST") && res.is_err(), "{} {res:?}", r.action);
+        let (r, res) = run(Persona::FirstSegmentOnly, 1460, GO_CLASSICAL).await;
+        assert!(r.action.contains("handshake_failure") && res.unwrap() == ALERT_HANDSHAKE_FAILURE);
+        let (r, res) = run(Persona::ResetUnknownGroup, 1460, GO_MLKEM).await;
+        assert!(r.action.starts_with("RST") && res.is_err());
     }
 }

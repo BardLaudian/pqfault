@@ -28,3 +28,13 @@ ClientHello in one segment. A client with ML-KEM (ClientHello > 1460 B) gets a r
 
 Limit: `reads` only approximates TCP segment boundaries (the kernel may coalesce them); use `tcpdump`
 for exact boundaries.
+
+## Verified with a real client (Go 1.27, `crypto/tls`)
+
+The Go ClientHello with X25519MLKEM768 is 1510 B (`tests/fixtures/go-mlkem.bin`); with
+`GODEBUG=tlsmlkem=0` it is 288 B (`go-classical.bin`). Against `first-segment-only`:
+
+- default Go: `connection reset by peer`
+- `GODEBUG=tlsmlkem=0`: `remote error: tls: handshake failure` (it passed the check)
+
+Not yet verified with a real client: `hrr` followed by a valid second ClientHello (Go always sends the ML-KEM share when it advertises the group, so the HRR is invalid for it), and curl/OpenSSL/Chrome/Firefox with ML-KEM.

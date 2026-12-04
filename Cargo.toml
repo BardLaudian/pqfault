@@ -1,6 +1,6 @@
 [package]
 name = "pqfault"
-version = "0.2.0"
+version = "0.2.1"
 description = "Hostile TLS server/middlebox fixture for the post-quantum transition"
 license = "MIT"
 repository = "https://github.com/BardLaudian/pqfault"
