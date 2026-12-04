@@ -27,3 +27,23 @@ jobs:
           GODEBUG=tlsmlkem=0 go run . 127.0.0.1:4433 | tee classic.txt
           grep -q "connection reset" mlkem.txt
           grep -q "handshake failure" classic.txt
+
+  # Short smoke run of each fuzz target (cargo-fuzz needs nightly). A crash fails the job and uploads the input.
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install cargo-fuzz --locked
+      - working-directory: fuzz
+        run: |
+          mkdir -p corpus/hello_parse corpus/pcap_read corpus/quic_initial
+          cp ../tests/fixtures/go-*.bin corpus/hello_parse/
+          cp ../tests/fixtures/quic-mlkem-*.bin corpus/quic_initial/
+          cp ../tests/fixtures/*.pcap corpus/pcap_read/
+          for t in hello_parse pcap_read quic_initial; do cargo +nightly fuzz run $t -- -max_total_time=60 -rss_limit_mb=2048; done
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts

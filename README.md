@@ -84,7 +84,7 @@ This repository's own `interop` job does exactly that, see [`ci.yml`](.github/wo
 
 ## Status
 
-Tested against real clients: Go 1.27 `crypto/tls`, OpenSSL 3.5, curl 8.23, Chromium 158 and Firefox 161 (TCP), quic-go (QUIC). **Not yet tested** against a real
+Tested against real clients: Go 1.27 `crypto/tls`, OpenSSL 3.5, curl 8.23, Chromium 158 and Firefox 161 (TCP). QUIC: Initial datagrams **captured** from a quic-go client (used as test fixtures) and a cloudflared client driven against `quic`. **Not yet tested** against a real
 FortiGate, HAProxy or other middleboxes, nor browsers over QUIC. Traefik 3.8 / 2.10, HAProxy 3.5 / 2.8, nginx 1.31 / 1.18 and Apache 2.4.71 / 2.4.46 and Caddy 2.11 / 2.6 and Envoy 1.40 / 1.27 behave correctly (see below): the personas model the
 reported behaviour, they are not captures of it. Reports and captures are welcome. Known limits are listed
 per command below; the main ones are no packet reordering, QUIC v1 only, and classic pcap only (no pcapng).
@@ -310,8 +310,8 @@ Limits:
 
 UDP listener that decrypts QUIC v1 Initial packets (their keys derive from the destination connection id,
 RFC 9001 5.2), reassembles the CRYPTO frames across datagrams and reports the ClientHello like `serve` does.
-A real quic-go client (Go 1.27) sends its X25519MLKEM768 ClientHello (1519 B) in two 1280 B Initial datagrams,
-a classical one in one. `first-datagram-only` models a QUIC-aware firewall that inspects only the first
+Initial datagrams captured from a quic-go client (Go 1.27) carry its X25519MLKEM768 ClientHello (1519 B) split over two
+1280 B datagrams (a classical one fits in one); they are fixtures in the tests. The persona below is not tested against a real QUIC-aware firewall. `first-datagram-only` models a QUIC-aware firewall that inspects only the first
 datagram: the ML-KEM client is dropped silently and times out, the classical one passes.
 Limits: QUIC v1 only (not v2), no QUIC handshake (it never answers), no `analyze` support for UDP/QUIC pcaps.
 
