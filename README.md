@@ -1,11 +1,89 @@
 # pqfault
 
-Hostile TLS server/middlebox fixture for the post-quantum transition. License: MIT.
+[![ci](https://github.com/BardLaudian/pqfault/actions/workflows/ci.yml/badge.svg)](https://github.com/BardLaudian/pqfault/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-X25519MLKEM768 makes the ClientHello exceed ~1500 B, so it is split across TCP segments, and some
-middleboxes and servers break on that. pqfault lets you reproduce those failures.
+**A hostile TLS server and middlebox you can run in CI, to find out what breaks when your clients start
+sending post-quantum key exchange.**
 
-## `serve --persona <name>`
+The hybrid group X25519MLKEM768 (on by default in Chrome, Firefox, Go and OpenSSL 3.5) makes the TLS
+ClientHello about 1500 bytes. It no longer fits in one TCP segment, and a QUIC client may need two Initial packets for it. Some
+proxies, firewalls and servers reset the connection, drop it silently or mis-parse it. pqfault reproduces
+those failures on demand, and diagnoses them from packet captures.
+
+## Quick start
+
+```sh
+cargo install --git https://github.com/BardLaudian/pqfault     # or grab a binary from the releases page
+pqfault serve --persona first-segment-only                       # fake Traefik/FortiGate on 127.0.0.1:4433
+```
+
+Point a client at it. A Go client with ML-KEM is reset, the same client with ML-KEM off is not:
+
+```
+$ go run ./tests/interop 127.0.0.1:4433
+result: read tcp 127.0.0.1:44468->127.0.0.1:4433: read: connection reset by peer
+$ GODEBUG=tlsmlkem=0 go run ./tests/interop 127.0.0.1:4433
+result: remote error: tls: handshake failure
+```
+
+The server prints what it saw:
+
+```
+== 127.0.0.1:52484  persona: first-segment-only  reads: [1436, 74]
+   action: RST: ClientHello not complete in the first 1460 B
+   SNI: capture.test
+   groups: X25519MLKEM768, x25519, secp256r1, secp384r1, secp521r1
+   key_share: X25519MLKEM768 (1216 B)
+```
+
+Already have a capture of a failure? `pqfault analyze failure.pcap` says why the handshake died:
+
+```
+   server: RST
+   verdict: reset-split-hello
+   ClientHello 1510 B in 2 segment(s) [1436, 74], with a post-quantum key share. The peer reset the
+   connection without replying. [...] Consistent with a server or middlebox that cannot handle a
+   ClientHello split across segments; one capture cannot tell which of the two.
+```
+
+## What it does
+
+| command | use it to |
+|---|---|
+| `serve` | pretend to be a broken server or middlebox (4 personas: `sink`, `hrr`, `reset-unknown-group`, `first-segment-only`) |
+| `proxy` | sit in front of your real server and split, delay, strip or reset the ClientHello |
+| `analyze <pcap>` | reassemble TCP flows from a capture and name the failure (13 verdicts) |
+| `replay <pcap>` | resend a captured ClientHello, with its original segmentation, to a target |
+| `quic` | the same as `serve` for QUIC: decrypts Initial packets and reports the ClientHello |
+| `run <file.toml>` | run any of the above from a scenario file; [catalog](scenarios/README.md) |
+
+Also shipped: a [Docker image](#docker) and a [GitHub Action](#github-action) for CI.
+
+## Use in CI
+
+```yaml
+- uses: BardLaudian/pqfault@v1.0.0
+  with:
+    args: serve --persona first-segment-only
+- run: ./my-client 127.0.0.1:4433                        # must fail the way you expect with ML-KEM
+- run: GODEBUG=tlsmlkem=0 ./my-client 127.0.0.1:4433     # and recover without it
+```
+
+This repository's own `interop` job does exactly that, see [`ci.yml`](.github/workflows/ci.yml).
+
+## Status
+
+Tested against real clients: Go 1.27 `crypto/tls` (TCP) and quic-go (QUIC). **Not yet tested** against a real
+Traefik, FortiGate, HAProxy or similar, nor with curl/OpenSSL, Chrome or Firefox: the personas model the
+reported behaviour, they are not captures of it. Reports and captures are welcome. Known limits are listed
+per command below; the main ones are no packet reordering, QUIC v1 only, and classic pcap only (no pcapng).
+
+From 1.0 the CLI flags, scenario keys and the `--json` field names do not change in a breaking way within 1.x.
+
+## Reference
+
+### `serve --persona <name>`
 
 ```
 pqfault serve [--persona sink|hrr|reset-unknown-group|first-segment-only] [--listen 127.0.0.1:4433] [--first-segment-bytes 1460] [--json]
@@ -29,7 +107,7 @@ ClientHello in one segment. A client with ML-KEM (ClientHello > 1460 B) gets a r
 Limit: `reads` only approximates TCP segment boundaries (the kernel may coalesce them); use `tcpdump`
 for exact boundaries.
 
-## Verified with a real client (Go 1.27, `crypto/tls`)
+### Verified with a real client (Go 1.27, `crypto/tls`)
 
 The Go ClientHello with X25519MLKEM768 is 1510 B (`tests/fixtures/go-mlkem.bin`); with
 `GODEBUG=tlsmlkem=0` it is 288 B (`go-classical.bin`). Against `first-segment-only`:
@@ -39,7 +117,7 @@ The Go ClientHello with X25519MLKEM768 is 1510 B (`tests/fixtures/go-mlkem.bin`)
 
 Not yet verified with a real client: `hrr` followed by a valid second ClientHello (Go always sends the ML-KEM share when it advertises the group, so the HRR is invalid for it), and curl/OpenSSL/Chrome/Firefox with ML-KEM.
 
-## `analyze <pcap> [--json]`
+### `analyze <pcap> [--json]`
 
 Reassembles each TCP flow of a capture, parses the ClientHello and says how the handshake went.
 Verdicts: `ok`, `server-alert`, `reset-split-hello`, `reset-after-hello`, `closed-without-reply`,
@@ -60,7 +138,7 @@ Limits:
 - Fixtures `tests/fixtures/*.pcap` were captured with Go 1.27 against `serve` personas in a private network
   namespace with offloads off.
 
-## `proxy --upstream host:port [faults]`
+### `proxy --upstream host:port [faults]`
 
 A TCP middlebox in front of a real server. It reads the client's ClientHello, applies the faults, then
 forwards the connection untouched. Faults can be combined:
@@ -84,7 +162,7 @@ Limits:
 - `--strip-pq` rewrites the ClientHello without terminating TLS, so it models a non-decrypting stripper. A
   decrypting firewall (PAN-OS) re-originates the handshake and would not fail this way. One record only (<= 16 KiB).
 
-## `quic [--persona sink|first-datagram-only]`
+### `quic [--persona sink|first-datagram-only]`
 
 UDP listener that decrypts QUIC v1 Initial packets (their keys derive from the destination connection id,
 RFC 9001 5.2), reassembles the CRYPTO frames across datagrams and reports the ClientHello like `serve` does.
@@ -93,7 +171,7 @@ a classical one in one. `first-datagram-only` models a QUIC-aware firewall that 
 datagram: the ML-KEM client is dropped silently and times out, the classical one passes.
 Limits: QUIC v1 only (not v2), no QUIC handshake (it never answers), no `analyze` support for UDP/QUIC pcaps.
 
-## `run <scenario.toml>`
+### `run <scenario.toml>`
 
 The same options as the flags, in a file you can commit. `mode` is `serve`, `proxy` or `quic`; unknown keys are errors.
 The catalog is in [`scenarios/`](scenarios/README.md).
@@ -104,14 +182,14 @@ persona = "first-segment-only"
 listen = "127.0.0.1:4433"
 ```
 
-## `replay <pcap> --target host:port [--flow N]`
+### `replay <pcap> --target host:port [--flow N]`
 
 Resends the first ClientHello of a capture (flow N with a ClientHello) with the segmentation it had in the
 capture, and prints how the target answers (`ServerHello`, `alert`, `RST`, `FIN`, timeout). It sends only the
 first flight, so the handshake never completes; it is for reproducing what a middlebox does to that ClientHello.
 The 20 ms pause between segments is a guess to keep the kernel from merging them; check with `tcpdump`.
 
-## Docker
+### Docker
 
 ```sh
 docker build -t pqfault .
@@ -122,24 +200,10 @@ docker run --rm --network host pqfault run /scenarios/legacy-firewall.toml
 Use `--network host` (or another container on the same network) when you test resets: with `-p` the
 docker proxy swallows the RST and the client sees an EOF.
 
-## GitHub Action
+### GitHub Action
 
-```yaml
-- uses: BardLaudian/pqfault@v1.0.0
-  with:
-    args: serve --persona first-segment-only
-- run: go run ./client 127.0.0.1:4433                       # expect: connection reset (ML-KEM)
-- run: GODEBUG=tlsmlkem=0 go run ./client 127.0.0.1:4433    # expect: handshake failure (classical)
-```
+See [Use in CI](#use-in-ci). It builds pqfault, starts it in the background and waits for the port (`wait-port`, default 4433).
 
-It builds pqfault, starts it in the background and waits for the port. This repo's own `interop` job does
-exactly that with `tests/interop`.
+## License
 
-## Install
-
-Binaries for Linux, macOS and Windows are attached to each [release](https://github.com/BardLaudian/pqfault/releases),
-or `cargo install --git https://github.com/BardLaudian/pqfault`.
-
-## Stability
-
-From 1.0 the CLI flags, scenario keys and the `--json` field names do not change in a breaking way within 1.x.
+MIT, see [LICENSE](LICENSE).
