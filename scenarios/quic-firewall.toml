@@ -1,0 +1,4 @@
+# QUIC-aware firewall that only looks at the first Initial datagram: an ML-KEM ClientHello (~1.5 KB)
+# spans two datagrams, so it is dropped silently and the client just times out.
+mode = "quic"
+persona = "first-datagram-only"

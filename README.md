@@ -84,10 +84,19 @@ Limits:
 - `--strip-pq` rewrites the ClientHello without terminating TLS, so it models a non-decrypting stripper. A
   decrypting firewall (PAN-OS) re-originates the handshake and would not fail this way. One record only (<= 16 KiB).
 
+## `quic [--persona sink|first-datagram-only]`
+
+UDP listener that decrypts QUIC v1 Initial packets (their keys derive from the destination connection id,
+RFC 9001 5.2), reassembles the CRYPTO frames across datagrams and reports the ClientHello like `serve` does.
+A real quic-go client (Go 1.27) sends its X25519MLKEM768 ClientHello (1519 B) in two 1280 B Initial datagrams,
+a classical one in one. `first-datagram-only` models a QUIC-aware firewall that inspects only the first
+datagram: the ML-KEM client is dropped silently and times out, the classical one passes.
+Limits: QUIC v1 only (not v2), no QUIC handshake (it never answers), no `analyze` support for UDP/QUIC pcaps.
+
 ## `run <scenario.toml>`
 
-The same options as the flags, in a file you can commit. `mode` is `serve` or `proxy`; unknown keys are errors.
-Examples in [`scenarios/`](scenarios/).
+The same options as the flags, in a file you can commit. `mode` is `serve`, `proxy` or `quic`; unknown keys are errors.
+The catalog is in [`scenarios/`](scenarios/README.md).
 
 ```toml
 mode = "serve"
@@ -116,7 +125,7 @@ docker proxy swallows the RST and the client sees an EOF.
 ## GitHub Action
 
 ```yaml
-- uses: BardLaudian/pqfault@v0.5.0
+- uses: BardLaudian/pqfault@v1.0.0
   with:
     args: serve --persona first-segment-only
 - run: go run ./client 127.0.0.1:4433                       # expect: connection reset (ML-KEM)
@@ -125,3 +134,12 @@ docker proxy swallows the RST and the client sees an EOF.
 
 It builds pqfault, starts it in the background and waits for the port. This repo's own `interop` job does
 exactly that with `tests/interop`.
+
+## Install
+
+Binaries for Linux, macOS and Windows are attached to each [release](https://github.com/BardLaudian/pqfault/releases),
+or `cargo install --git https://github.com/BardLaudian/pqfault`.
+
+## Stability
+
+From 1.0 the CLI flags, scenario keys and the `--json` field names do not change in a breaking way within 1.x.

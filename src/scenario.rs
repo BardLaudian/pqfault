@@ -18,6 +18,13 @@ pub enum Scenario {
         json: bool,
     },
     Proxy(Opts),
+    Quic {
+        #[serde(default = "listen")]
+        listen: String,
+        persona: crate::quic::QuicPersona,
+        #[serde(default)]
+        json: bool,
+    },
 }
 
 pub fn load(path: &std::path::Path) -> Result<Scenario, String> {
@@ -33,10 +40,13 @@ mod tests {
     fn every_shipped_scenario_parses() {
         let mut n = 0;
         for f in std::fs::read_dir("scenarios").unwrap() {
-            load(&f.unwrap().path()).unwrap();
-            n += 1;
+            let p = f.unwrap().path();
+            if p.extension().is_some_and(|e| e == "toml") {
+                load(&p).unwrap();
+                n += 1;
+            }
         }
-        assert!(n >= 3);
+        assert!(n >= 5);
     }
 
     #[test]

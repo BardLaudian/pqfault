@@ -2,6 +2,7 @@ mod analyze;
 mod hello;
 mod pcap;
 mod proxy;
+mod quic;
 mod replay;
 mod scenario;
 
@@ -59,6 +60,15 @@ enum Cmd {
         /// RST the client when the ClientHello is not complete in its first N bytes.
         #[arg(long)]
         first_segment_bytes: Option<usize>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// UDP listener that decrypts QUIC Initial packets and reports the ClientHello.
+    Quic {
+        #[arg(long, default_value = "127.0.0.1:4433")]
+        listen: String,
+        #[arg(long, value_enum, default_value = "sink")]
+        persona: quic::QuicPersona,
         #[arg(long)]
         json: bool,
     },
@@ -267,9 +277,11 @@ async fn main() -> std::io::Result<()> {
         Cmd::Proxy { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json } => {
             proxy::run(proxy::Opts { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json }).await
         }
+        Cmd::Quic { listen, persona, json } => quic::run(&listen, persona, json).await,
         Cmd::Run { file } => match scenario::load(&file).unwrap_or_else(|e| die(e)) {
             scenario::Scenario::Serve { listen, persona, first_segment_bytes, json } => serve(listen, persona, first_segment_bytes, json).await,
             scenario::Scenario::Proxy(o) => proxy::run(o).await,
+            scenario::Scenario::Quic { listen, persona, json } => quic::run(&listen, persona, json).await,
         },
         Cmd::Replay { pcap, target, flow } => {
             replay::run(&pcap, &target, flow).await.unwrap_or_else(|e| die(e));

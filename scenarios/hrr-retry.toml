@@ -1,0 +1,3 @@
+# Server that answers with a HelloRetryRequest asking for X25519MLKEM768 and reports the retry.
+mode = "serve"
+persona = "hrr"
