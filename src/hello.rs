@@ -65,9 +65,17 @@ impl<'a> Cur<'a> {
         self.0 = b;
         Ok(a)
     }
-    fn u8(&mut self) -> Result<usize, Error> { Ok(self.take(1)?[0] as usize) }
-    fn u16(&mut self) -> Result<usize, Error> { let b = self.take(2)?; Ok(u16::from_be_bytes([b[0], b[1]]) as usize) }
-    fn u24(&mut self) -> Result<usize, Error> { let b = self.take(3)?; Ok((b[0] as usize) << 16 | (b[1] as usize) << 8 | b[2] as usize) }
+    fn u8(&mut self) -> Result<usize, Error> {
+        Ok(self.take(1)?[0] as usize)
+    }
+    fn u16(&mut self) -> Result<usize, Error> {
+        let b = self.take(2)?;
+        Ok(u16::from_be_bytes([b[0], b[1]]) as usize)
+    }
+    fn u24(&mut self) -> Result<usize, Error> {
+        let b = self.take(3)?;
+        Ok((b[0] as usize) << 16 | (b[1] as usize) << 8 | b[2] as usize)
+    }
 }
 
 /// Join the handshake payloads of consecutive records: (ClientHello message, bytes used, CCS bytes skipped).
@@ -122,10 +130,17 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
     while !cs.0.is_empty() {
         cipher_suites.push(cs.u16()? as u16);
     }
-    let n = c.u8()?; c.take(n)?; // compression
+    let n = c.u8()?;
+    c.take(n)?; // compression
     let n = c.u16()?;
     let mut ext = Cur(c.take(n)?);
-    let mut ch = ClientHello { wire_bytes: pos - ccs, session_id, cipher_suites, consumed: pos, ..Default::default() };
+    let mut ch = ClientHello {
+        wire_bytes: pos - ccs,
+        session_id,
+        cipher_suites,
+        consumed: pos,
+        ..Default::default()
+    };
     while !ext.0.is_empty() {
         let (ty, n) = (ext.u16()?, ext.u16()?);
         let mut d = Cur(ext.take(n)?);
@@ -150,7 +165,11 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
                 while !k.0.is_empty() {
                     let (g, n) = (k.u16()? as u16, k.u16()?);
                     k.take(n)?;
-                    ch.key_shares.push(KeyShare { id: g, group: group_name(g), bytes: n });
+                    ch.key_shares.push(KeyShare {
+                        id: g,
+                        group: group_name(g),
+                        bytes: n,
+                    });
                 }
             }
             _ => {}
@@ -172,9 +191,12 @@ pub fn strip_groups(buf: &[u8], drop: impl Fn(u16) -> bool) -> Result<Vec<u8>, E
     let (hs, _, _) = handshake(buf)?;
     let mut c = Cur(&hs[4..]);
     c.take(2 + 32)?;
-    let n = c.u8()?; c.take(n)?;
-    let n = c.u16()?; c.take(n)?;
-    let n = c.u8()?; c.take(n)?;
+    let n = c.u8()?;
+    c.take(n)?;
+    let n = c.u16()?;
+    c.take(n)?;
+    let n = c.u8()?;
+    c.take(n)?;
     let prefix = hs.len() - c.0.len();
     let n = c.u16()?;
     let mut ext = Cur(c.take(n)?);
@@ -205,19 +227,46 @@ pub fn strip_groups(buf: &[u8], drop: impl Fn(u16) -> bool) -> Result<Vec<u8>, E
         out.extend_from_slice(&[&be16(ty)?[..], &be16(body.len())?, &body].concat());
     }
     let mut msg = [&hs[..prefix], &be16(out.len())?, &out].concat();
-    let len = u32::try_from(msg.len() - 4).ok().filter(|l| *l <= 0xFF_FFFF).ok_or(TOO_BIG)?;
+    let len = u32::try_from(msg.len() - 4)
+        .ok()
+        .filter(|l| *l <= 0xFF_FFFF)
+        .ok_or(TOO_BIG)?;
     msg[1..4].copy_from_slice(&len.to_be_bytes()[1..]);
     Ok([&[0x16, 3, 1][..], &be16(msg.len())?, &msg].concat())
 }
 
 #[cfg(test)]
 pub(crate) fn sample(sni: &str, ks: &[(u16, usize)]) -> Vec<u8> {
-    let ext = |ty: u16, d: Vec<u8>| [ty.to_be_bytes().to_vec(), (d.len() as u16).to_be_bytes().to_vec(), d].concat();
+    let ext = |ty: u16, d: Vec<u8>| {
+        [
+            ty.to_be_bytes().to_vec(),
+            (d.len() as u16).to_be_bytes().to_vec(),
+            d,
+        ]
+        .concat()
+    };
     let l16 = |d: Vec<u8>| [(d.len() as u16).to_be_bytes().to_vec(), d].concat();
     let mut exts = ext(0, l16([vec![0], l16(sni.as_bytes().to_vec())].concat()));
-    exts.extend(ext(10, l16(ks.iter().flat_map(|k| k.0.to_be_bytes()).collect())));
-    exts.extend(ext(51, l16(ks.iter().flat_map(|&(g, n)| [g.to_be_bytes().to_vec(), l16(vec![7; n])].concat()).collect())));
-    let body = [vec![3, 3], vec![0; 32], vec![4, 9, 9, 9, 9], l16(vec![0x13, 1]), vec![1, 0], l16(exts)].concat();
+    exts.extend(ext(
+        10,
+        l16(ks.iter().flat_map(|k| k.0.to_be_bytes()).collect()),
+    ));
+    exts.extend(ext(
+        51,
+        l16(ks
+            .iter()
+            .flat_map(|&(g, n)| [g.to_be_bytes().to_vec(), l16(vec![7; n])].concat())
+            .collect()),
+    ));
+    let body = [
+        vec![3, 3],
+        vec![0; 32],
+        vec![4, 9, 9, 9, 9],
+        l16(vec![0x13, 1]),
+        vec![1, 0],
+        l16(exts),
+    ]
+    .concat();
     let hs = [vec![1, 0, (body.len() >> 8) as u8, body.len() as u8], body].concat();
     [vec![0x16, 3, 1], l16(hs)].concat()
 }
@@ -231,7 +280,14 @@ mod tests {
         let ch = parse(&sample("example.com", &[(0x11EC, 1216), (0x1D, 32)])).unwrap();
         assert_eq!(ch.sni.as_deref(), Some("example.com"));
         assert_eq!(ch.groups, ["X25519MLKEM768", "x25519"]);
-        assert_eq!(ch.key_shares[0], KeyShare { id: 0x11EC, group: "X25519MLKEM768".into(), bytes: 1216 });
+        assert_eq!(
+            ch.key_shares[0],
+            KeyShare {
+                id: 0x11EC,
+                group: "X25519MLKEM768".into(),
+                bytes: 1216
+            }
+        );
         assert!(ch.wire_bytes > 1216);
     }
 
@@ -247,7 +303,10 @@ mod tests {
     fn exposes_session_id_and_suites_and_skips_ccs() {
         let b = [vec![0x14, 3, 3, 0, 1, 1], sample("a.b", &[(0x1D, 32)])].concat();
         let ch = parse(&b).unwrap();
-        assert_eq!((ch.session_id, ch.cipher_suites), (vec![9; 4], vec![0x1301]));
+        assert_eq!(
+            (ch.session_id, ch.cipher_suites),
+            (vec![9; 4], vec![0x1301])
+        );
         assert!(!legacy_known(0x11EC) && legacy_known(0x1D) && legacy_known(0x1a1a));
     }
 
@@ -266,14 +325,24 @@ mod tests {
 
     #[test]
     fn rejects_non_tls() {
-        assert!(matches!(parse(b"GET / HTTP/1.1\r\n"), Err(Error::Invalid(_))));
+        assert!(matches!(
+            parse(b"GET / HTTP/1.1\r\n"),
+            Err(Error::Invalid(_))
+        ));
     }
 
     #[test]
     fn joins_handshake_split_across_records() {
         let b = sample("split.test", &[(0x11EC, 1216)]);
         let (hs, mid) = (&b[5..], 600);
-        let rec = |p: &[u8]| [vec![0x16, 3, 1], (p.len() as u16).to_be_bytes().to_vec(), p.to_vec()].concat();
+        let rec = |p: &[u8]| {
+            [
+                vec![0x16, 3, 1],
+                (p.len() as u16).to_be_bytes().to_vec(),
+                p.to_vec(),
+            ]
+            .concat()
+        };
         let two = [rec(&hs[..mid]), rec(&hs[mid..])].concat();
         assert_eq!(parse(&two).unwrap().sni.as_deref(), Some("split.test"));
     }
@@ -281,15 +350,48 @@ mod tests {
     /// ClientHello with an extensions block of exactly `ext_len` bytes (supported_groups, key_share, padding),
     /// sent as several records of at most 16 KiB. Handshake message length = 47 + ext_len.
     fn hello_with_exts(ext_len: usize) -> Vec<u8> {
-        let ext = |ty: u16, d: Vec<u8>| [ty.to_be_bytes().to_vec(), u16::try_from(d.len()).unwrap().to_be_bytes().to_vec(), d].concat();
+        let ext = |ty: u16, d: Vec<u8>| {
+            [
+                ty.to_be_bytes().to_vec(),
+                u16::try_from(d.len()).unwrap().to_be_bytes().to_vec(),
+                d,
+            ]
+            .concat()
+        };
         let l16 = |d: Vec<u8>| [u16::try_from(d.len()).unwrap().to_be_bytes().to_vec(), d].concat();
         let mut exts = ext(10, l16([0x11u8, 0xEC, 0, 0x1D].to_vec()));
         exts.extend(ext(51, l16([vec![0, 0x1D], l16(vec![7; 32])].concat())));
         exts.extend(ext(21, vec![0; ext_len - exts.len() - 4]));
         assert_eq!(exts.len(), ext_len);
-        let body = [vec![3, 3], vec![0; 32], vec![0], l16(vec![0x13, 1]), vec![1, 0], l16(exts)].concat();
-        let hs = [vec![1, (body.len() >> 16) as u8, (body.len() >> 8) as u8, body.len() as u8], body].concat();
-        hs.chunks(16384).flat_map(|c| [vec![0x16, 3, 1], (c.len() as u16).to_be_bytes().to_vec(), c.to_vec()].concat()).collect()
+        let body = [
+            vec![3, 3],
+            vec![0; 32],
+            vec![0],
+            l16(vec![0x13, 1]),
+            vec![1, 0],
+            l16(exts),
+        ]
+        .concat();
+        let hs = [
+            vec![
+                1,
+                (body.len() >> 16) as u8,
+                (body.len() >> 8) as u8,
+                body.len() as u8,
+            ],
+            body,
+        ]
+        .concat();
+        hs.chunks(16384)
+            .flat_map(|c| {
+                [
+                    vec![0x16, 3, 1],
+                    (c.len() as u16).to_be_bytes().to_vec(),
+                    c.to_vec(),
+                ]
+                .concat()
+            })
+            .collect()
     }
 
     #[test]
@@ -305,7 +407,11 @@ mod tests {
     fn strip_groups_refuses_what_does_not_fit_one_record() {
         // 65536 and 65582 B (the most an extensions block can make) used to be cut to 16 bits.
         for ext_len in [65489, 65535] {
-            assert_eq!(strip_groups(&hello_with_exts(ext_len), |_| false), Err(TOO_BIG), "ext_len {ext_len}");
+            assert_eq!(
+                strip_groups(&hello_with_exts(ext_len), |_| false),
+                Err(TOO_BIG),
+                "ext_len {ext_len}"
+            );
         }
         // The limit is on the rebuilt message: dropping a group (2 B) makes the same input fit.
         let out = strip_groups(&hello_with_exts(65489), |g| g == 0x11EC).unwrap();
@@ -317,7 +423,10 @@ mod tests {
     fn strip_groups_survives_a_huge_junk_buffer() {
         // 1 MiB of records whose bodies are not a ClientHello, then one that claims 16 MiB.
         let junk = [vec![0x16, 3, 1, 0xff, 0xff, 2], vec![0; 1 << 20]].concat();
-        assert!(matches!(strip_groups(&junk, |_| true), Err(Error::Invalid(_))));
+        assert!(matches!(
+            strip_groups(&junk, |_| true),
+            Err(Error::Invalid(_))
+        ));
         let mut claims = vec![0x16, 3, 1, 0x40, 0, 1, 0xff, 0xff, 0xff];
         claims.resize(5 + 16384, 0);
         assert_eq!(strip_groups(&claims, |_| true), Err(Error::Incomplete));

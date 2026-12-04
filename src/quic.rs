@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 
 const SALT_V1: [u8; 20] = [
-    0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17, 0x9a, 0xe6, 0xa4, 0xc8, 0x0c, 0xad, 0xcc, 0xbb, 0x7f, 0x0a,
+    0x38, 0x76, 0x2c, 0xf7, 0xf5, 0x59, 0x34, 0xb3, 0x4d, 0x17, 0x9a, 0xe6, 0xa4, 0xc8, 0x0c, 0xad,
+    0xcc, 0xbb, 0x7f, 0x0a,
 ];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, clap::ValueEnum)]
@@ -24,10 +25,20 @@ pub enum QuicPersona {
 }
 
 fn label(secret: &[u8], l: &str, len: u16) -> Result<Vec<u8>, String> {
-    let info = [&len.to_be_bytes()[..], &[(6 + l.len()) as u8], b"tls13 ", l.as_bytes(), &[0]].concat();
+    let info = [
+        &len.to_be_bytes()[..],
+        &[(6 + l.len()) as u8],
+        b"tls13 ",
+        l.as_bytes(),
+        &[0],
+    ]
+    .concat();
     let mut out = vec![0; len as usize];
     let kdf = |_| "HKDF failed".to_string();
-    Hkdf::<Sha256>::from_prk(secret).map_err(|e| kdf(e.to_string()))?.expand(&info, &mut out).map_err(|e| kdf(e.to_string()))?;
+    Hkdf::<Sha256>::from_prk(secret)
+        .map_err(|e| kdf(e.to_string()))?
+        .expand(&info, &mut out)
+        .map_err(|e| kdf(e.to_string()))?;
     Ok(out)
 }
 
@@ -37,7 +48,11 @@ type Keys = (Vec<u8>, Vec<u8>, Vec<u8>);
 fn client_keys(dcid: &[u8]) -> Result<Keys, String> {
     let (initial, _) = Hkdf::<Sha256>::extract(Some(&SALT_V1), dcid);
     let cs = label(&initial, "client in", 32)?;
-    Ok((label(&cs, "quic key", 16)?, label(&cs, "quic iv", 12)?, label(&cs, "quic hp", 16)?))
+    Ok((
+        label(&cs, "quic key", 16)?,
+        label(&cs, "quic iv", 12)?,
+        label(&cs, "quic hp", 16)?,
+    ))
 }
 
 fn varint(b: &[u8], i: &mut usize) -> Option<usize> {
@@ -66,11 +81,16 @@ pub fn crypto_frames(d: &[u8]) -> Result<Vec<(usize, Vec<u8>)>, String> {
     i += t; // token
     let len = varint(d, &mut i).ok_or_else(bad)?;
     let pn_off = i;
-    let end = pn_off.checked_add(len).filter(|e| *e <= d.len()).ok_or_else(bad)?;
+    let end = pn_off
+        .checked_add(len)
+        .filter(|e| *e <= d.len())
+        .ok_or_else(bad)?;
     let (key, iv, hp) = client_keys(dcid)?;
     let sample = d.get(pn_off + 4..pn_off + 20).ok_or_else(bad)?;
     let mut mask = aes::Block::try_from(sample).map_err(|_| bad())?; // 16 bytes by the get() above, kept fallible
-    aes::Aes128::new_from_slice(&hp).map_err(|_| "bad header protection key")?.encrypt_block(&mut mask);
+    aes::Aes128::new_from_slice(&hp)
+        .map_err(|_| "bad header protection key")?
+        .encrypt_block(&mut mask);
     let first = d[0] ^ (mask[0] & 0x0f);
     let pn_len = (first & 3) as usize + 1;
     let mut header = d[..pn_off + pn_len].to_vec();
@@ -82,7 +102,15 @@ pub fn crypto_frames(d: &[u8]) -> Result<Vec<(usize, Vec<u8>)>, String> {
     }
     let plain = Aes128Gcm::new_from_slice(&key)
         .map_err(|_| "bad AEAD key")?
-        .decrypt(&<[u8; 12]>::try_from(&nonce[..]).map_err(|_| "bad AEAD nonce")?.into(), aes_gcm::aead::Payload { msg: d.get(pn_off + pn_len..end).ok_or_else(bad)?, aad: &header })
+        .decrypt(
+            &<[u8; 12]>::try_from(&nonce[..])
+                .map_err(|_| "bad AEAD nonce")?
+                .into(),
+            aes_gcm::aead::Payload {
+                msg: d.get(pn_off + pn_len..end).ok_or_else(bad)?,
+                aad: &header,
+            },
+        )
         .map_err(|_| "Initial packet failed to decrypt".to_string())?;
     let (mut p, mut out) = (0, vec![]);
     while p < plain.len() {
@@ -125,11 +153,23 @@ struct Report {
 
 fn print(r: &Report, json: bool) {
     if json {
-        return println!("{}", serde_json::to_string(r).expect("Report holds only strings and numbers, which always serialize"));
+        return println!(
+            "{}",
+            serde_json::to_string(r)
+                .expect("Report holds only strings and numbers, which always serialize")
+        );
     }
-    println!("== {}  quic  datagrams: {:?}\n   action: {}", r.peer, r.datagrams, r.action);
+    println!(
+        "== {}  quic  datagrams: {:?}\n   action: {}",
+        r.peer, r.datagrams, r.action
+    );
     if let Some(h) = &r.hello {
-        println!("   SNI: {}\n   ClientHello: {} B\n   groups: {}", h.sni.as_deref().unwrap_or("-"), h.wire_bytes, h.groups.join(", "));
+        println!(
+            "   SNI: {}\n   ClientHello: {} B\n   groups: {}",
+            h.sni.as_deref().unwrap_or("-"),
+            h.wire_bytes,
+            h.groups.join(", ")
+        );
         for k in &h.key_shares {
             println!("   key_share: {} ({} B)", k.group, k.bytes);
         }
@@ -145,7 +185,14 @@ struct Peer {
 
 pub async fn run(listen: &str, persona: QuicPersona, json: bool) -> std::io::Result<()> {
     let sock = tokio::net::UdpSocket::bind(listen).await?;
-    eprintln!("pqfault listening on udp {listen} (quic persona: {})", if persona == QuicPersona::Sink { "sink" } else { "first-datagram-only" });
+    eprintln!(
+        "pqfault listening on udp {listen} (quic persona: {})",
+        if persona == QuicPersona::Sink {
+            "sink"
+        } else {
+            "first-datagram-only"
+        }
+    );
     let mut peers: HashMap<SocketAddr, Peer> = HashMap::new();
     let mut buf = [0u8; 65536];
     loop {
@@ -158,22 +205,46 @@ pub async fn run(listen: &str, persona: QuicPersona, json: bool) -> std::io::Res
         match crypto_frames(&buf[..n]) {
             Err(e) => {
                 p.done = true;
-                print(&Report { peer: from.to_string(), persona, datagrams: p.sizes.clone(), hello: None, action: e }, json);
+                print(
+                    &Report {
+                        peer: from.to_string(),
+                        persona,
+                        datagrams: p.sizes.clone(),
+                        hello: None,
+                        action: e,
+                    },
+                    json,
+                );
             }
             Ok(frames) => {
                 p.crypto.extend(frames);
                 let h = client_hello(&p.crypto);
                 let first = p.sizes.len() == 1;
                 let action = match (&h, persona) {
-                    (Err(_), QuicPersona::FirstDatagramOnly) if first => Some("dropped: ClientHello not complete in the first Initial datagram"),
-                    (Ok(_), QuicPersona::FirstDatagramOnly) if first => Some("ClientHello complete in the first datagram: ignored (no QUIC handshake implemented)"),
+                    (Err(_), QuicPersona::FirstDatagramOnly) if first => {
+                        Some("dropped: ClientHello not complete in the first Initial datagram")
+                    }
+                    (Ok(_), QuicPersona::FirstDatagramOnly) if first => Some(
+                        "ClientHello complete in the first datagram: ignored (no QUIC handshake implemented)",
+                    ),
                     (Ok(_), QuicPersona::FirstDatagramOnly) => Some("dropped"),
-                    (Ok(_), QuicPersona::Sink) => Some("ClientHello complete: ignored (no QUIC handshake implemented)"),
+                    (Ok(_), QuicPersona::Sink) => {
+                        Some("ClientHello complete: ignored (no QUIC handshake implemented)")
+                    }
                     _ => None,
                 };
                 if let Some(a) = action {
                     p.done = true;
-                    print(&Report { peer: from.to_string(), persona, datagrams: p.sizes.clone(), hello: h.ok(), action: a.into() }, json);
+                    print(
+                        &Report {
+                            peer: from.to_string(),
+                            persona,
+                            datagrams: p.sizes.clone(),
+                            hello: h.ok(),
+                            action: a.into(),
+                        },
+                        json,
+                    );
                 }
             }
         }
@@ -204,7 +275,13 @@ mod tests {
     #[test]
     fn reassembles_a_real_split_clienthello() {
         let mut crypto = BTreeMap::new();
-        for (i, d) in [&include_bytes!("../tests/fixtures/quic-mlkem-1.bin")[..], &include_bytes!("../tests/fixtures/quic-mlkem-2.bin")[..]].iter().enumerate() {
+        for (i, d) in [
+            &include_bytes!("../tests/fixtures/quic-mlkem-1.bin")[..],
+            &include_bytes!("../tests/fixtures/quic-mlkem-2.bin")[..],
+        ]
+        .iter()
+        .enumerate()
+        {
             crypto.extend(crypto_frames(d).unwrap());
             // One datagram alone is not enough: that is what first-datagram-only relies on.
             assert_eq!(client_hello(&crypto).is_ok(), i == 1);

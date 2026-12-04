@@ -1,24 +1,48 @@
 //! `replay <pcap> --target host:port`: resend a captured ClientHello with its original segmentation.
 use crate::analyze::{self, Ev};
 use std::time::Duration;
-use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream, time::{sleep, timeout}};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+    time::{sleep, timeout},
+};
 
 pub async fn run(pcap: &std::path::Path, target: &str, flow: usize) -> Result<(), String> {
-    let announce = |sent: usize, segments: &[usize]| println!("replayed {sent} B in {segments:?} -> {target}");
+    let announce =
+        |sent: usize, segments: &[usize]| println!("replayed {sent} B in {segments:?} -> {target}");
     let events = replay(pcap, target, flow, Duration::from_secs(3), announce).await?;
-    println!("target: {}", events.iter().map(Ev::text).collect::<Vec<_>>().join(" > "));
+    println!(
+        "target: {}",
+        events.iter().map(Ev::text).collect::<Vec<_>>().join(" > ")
+    );
     Ok(())
 }
 
 /// Send the ClientHello and collect the answer; `wait` is how long to listen for silence before giving up.
-pub async fn replay(pcap: &std::path::Path, target: &str, flow: usize, wait: Duration, announce: impl FnOnce(usize, &[usize])) -> Result<Vec<Ev>, String> {
+pub async fn replay(
+    pcap: &std::path::Path,
+    target: &str,
+    flow: usize,
+    wait: Duration,
+    announce: impl FnOnce(usize, &[usize]),
+) -> Result<Vec<Ev>, String> {
     let data = std::fs::read(pcap).map_err(|e| format!("{}: {e}", pcap.display()))?;
     let flows = analyze::analyze(&data)?;
-    let f = flows.iter().filter(|f| !f.raw_hello.is_empty()).nth(flow).ok_or("no flow with a ClientHello at that index")?;
-    let mut s = TcpStream::connect(target).await.map_err(|e| format!("{target}: {e}"))?;
+    let f = flows
+        .iter()
+        .filter(|f| !f.raw_hello.is_empty())
+        .nth(flow)
+        .ok_or("no flow with a ClientHello at that index")?;
+    let mut s = TcpStream::connect(target)
+        .await
+        .map_err(|e| format!("{target}: {e}"))?;
     s.set_nodelay(true).map_err(|e| e.to_string())?;
     // Cut where the capture cut; without segment info send it whole.
-    let sizes = if f.hello_segments.is_empty() { vec![f.raw_hello.len()] } else { f.hello_segments.clone() };
+    let sizes = if f.hello_segments.is_empty() {
+        vec![f.raw_hello.len()]
+    } else {
+        f.hello_segments.clone()
+    };
     let mut rest = &f.raw_hello[..];
     for n in sizes {
         let (a, b) = rest.split_at(n.min(rest.len()));
@@ -69,7 +93,13 @@ mod tests {
             s.write_all(&[0x15, 3, 3, 0, 2, 2, 40]).await.unwrap();
             reads
         });
-        run(std::path::Path::new("tests/fixtures/go-mlkem-reset.pcap"), &addr, 0).await.unwrap();
+        run(
+            std::path::Path::new("tests/fixtures/go-mlkem-reset.pcap"),
+            &addr,
+            0,
+        )
+        .await
+        .unwrap();
         assert_eq!(srv.await.unwrap(), vec![1436, 74]);
     }
 
@@ -87,7 +117,11 @@ mod tests {
         let addr = l.local_addr().unwrap().to_string();
         let srv = tokio::spawn(serve_on(l, persona, 1460, true));
         let sent = RefCell::new((0, vec![]));
-        let ev = replay(Path::new(pcap), &addr, flow, WAIT, |n, s| *sent.borrow_mut() = (n, s.to_vec())).await.unwrap();
+        let ev = replay(Path::new(pcap), &addr, flow, WAIT, |n, s| {
+            *sent.borrow_mut() = (n, s.to_vec())
+        })
+        .await
+        .unwrap();
         srv.abort();
         let (n, segs) = sent.into_inner();
         (ev, n, segs)
@@ -95,8 +129,14 @@ mod tests {
 
     #[tokio::test]
     async fn sink_closes_after_reading_the_hello() {
-        assert_eq!(against(Persona::Sink, MLKEM, 0).await, (vec![Ev::Fin], 1510, vec![1436, 74]));
-        assert_eq!(against(Persona::Sink, CLASSIC, 0).await, (vec![Ev::Fin], 288, vec![288]));
+        assert_eq!(
+            against(Persona::Sink, MLKEM, 0).await,
+            (vec![Ev::Fin], 1510, vec![1436, 74])
+        );
+        assert_eq!(
+            against(Persona::Sink, CLASSIC, 0).await,
+            (vec![Ev::Fin], 288, vec![288])
+        );
     }
 
     #[tokio::test]
@@ -110,10 +150,22 @@ mod tests {
 
     #[tokio::test]
     async fn reset_personas_reset_only_what_they_should() {
-        assert_eq!(against(Persona::ResetUnknownGroup, MLKEM, 0).await.0, vec![Ev::Rst]);
-        assert_eq!(against(Persona::ResetUnknownGroup, CLASSIC, 0).await.0, vec![Ev::Fin]);
-        assert_eq!(against(Persona::FirstSegmentOnly, MLKEM, 0).await.0, vec![Ev::Rst]);
-        assert_eq!(against(Persona::FirstSegmentOnly, CLASSIC, 0).await.0, vec![Ev::Alert(2, 40), Ev::Fin]);
+        assert_eq!(
+            against(Persona::ResetUnknownGroup, MLKEM, 0).await.0,
+            vec![Ev::Rst]
+        );
+        assert_eq!(
+            against(Persona::ResetUnknownGroup, CLASSIC, 0).await.0,
+            vec![Ev::Fin]
+        );
+        assert_eq!(
+            against(Persona::FirstSegmentOnly, MLKEM, 0).await.0,
+            vec![Ev::Rst]
+        );
+        assert_eq!(
+            against(Persona::FirstSegmentOnly, CLASSIC, 0).await.0,
+            vec![Ev::Alert(2, 40), Ev::Fin]
+        );
     }
 
     #[tokio::test]
@@ -124,7 +176,11 @@ mod tests {
         assert!(hellos.len() >= 2);
         for i in [0, 1, hellos.len() - 1] {
             let (_, n, segs) = against(Persona::Sink, pcap, i).await;
-            assert_eq!((n, segs.iter().sum::<usize>()), (hellos[i].raw_hello.len(), hellos[i].raw_hello.len()), "flow {i}");
+            assert_eq!(
+                (n, segs.iter().sum::<usize>()),
+                (hellos[i].raw_hello.len(), hellos[i].raw_hello.len()),
+                "flow {i}"
+            );
         }
     }
 
@@ -137,7 +193,15 @@ mod tests {
             tokio::time::sleep(Duration::from_secs(2)).await;
             drop(s);
         });
-        let ev = replay(Path::new(CLASSIC), &addr, 0, Duration::from_millis(100), |_, _| {}).await.unwrap();
+        let ev = replay(
+            Path::new(CLASSIC),
+            &addr,
+            0,
+            Duration::from_millis(100),
+            |_, _| {},
+        )
+        .await
+        .unwrap();
         assert_eq!(ev, vec![Ev::Timeout]);
         hold.abort();
     }
@@ -152,14 +216,32 @@ mod tests {
         // no such file
         assert!(err(go("tests/fixtures/nope.pcap", "127.0.0.1:1", 0).await).contains("nope.pcap"));
         // flow out of range (the capture has one ClientHello), then a capture with none
-        assert_eq!(err(go(MLKEM, "127.0.0.1:1", 1).await), "no flow with a ClientHello at that index");
+        assert_eq!(
+            err(go(MLKEM, "127.0.0.1:1", 1).await),
+            "no flow with a ClientHello at that index"
+        );
         let dir = std::env::temp_dir();
         let empty = dir.join(format!("pqfault-replay-empty-{}.pcap", std::process::id()));
         let junk = dir.join(format!("pqfault-replay-junk-{}.pcap", std::process::id()));
-        std::fs::write(&empty, [&0xa1b2c3d4u32.to_le_bytes()[..], &[0; 16], &1u32.to_le_bytes()].concat()).unwrap();
+        std::fs::write(
+            &empty,
+            [
+                &0xa1b2c3d4u32.to_le_bytes()[..],
+                &[0; 16],
+                &1u32.to_le_bytes(),
+            ]
+            .concat(),
+        )
+        .unwrap();
         std::fs::write(&junk, b"definitely not a capture").unwrap();
-        assert_eq!(err(go(empty.to_str().unwrap(), "127.0.0.1:1", 0).await), "no flow with a ClientHello at that index");
-        assert_eq!(err(go(junk.to_str().unwrap(), "127.0.0.1:1", 0).await), "not a pcap file");
+        assert_eq!(
+            err(go(empty.to_str().unwrap(), "127.0.0.1:1", 0).await),
+            "no flow with a ClientHello at that index"
+        );
+        assert_eq!(
+            err(go(junk.to_str().unwrap(), "127.0.0.1:1", 0).await),
+            "not a pcap file"
+        );
         let _ = (std::fs::remove_file(empty), std::fs::remove_file(junk));
         // nothing listening: bind a port, then free it
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();

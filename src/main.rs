@@ -17,7 +17,10 @@ use tokio::{
 };
 
 #[derive(Parser)]
-#[command(version, about = "Hostile TLS server/middlebox fixture for the post-quantum transition")]
+#[command(
+    version,
+    about = "Hostile TLS server/middlebox fixture for the post-quantum transition"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -126,7 +129,10 @@ const MLKEM: u16 = 0x11EC;
 const ALERT_HANDSHAKE_FAILURE: [u8; 7] = [0x15, 3, 3, 0, 2, 2, 40];
 
 /// Read until a full ClientHello parses.
-async fn read_hello(s: &mut TcpStream, reads: &mut Vec<usize>) -> Result<(Vec<u8>, ClientHello), String> {
+async fn read_hello(
+    s: &mut TcpStream,
+    reads: &mut Vec<usize>,
+) -> Result<(Vec<u8>, ClientHello), String> {
     let mut buf = Vec::new();
     loop {
         let mut chunk = [0u8; 4096];
@@ -152,15 +158,31 @@ async fn read_hello(s: &mut TcpStream, reads: &mut Vec<usize>) -> Result<(Vec<u8
 /// HelloRetryRequest (RFC 8446 4.1.4) selecting `group`; needs no crypto.
 fn hrr(ch: &ClientHello, group: u16) -> Vec<u8> {
     const RANDOM: [u8; 32] = [
-        0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11, 0xBE, 0x1D, 0x8C, 0x02, 0x1E, 0x65, 0xB8, 0x91,
-        0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C,
+        0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11, 0xBE, 0x1D, 0x8C, 0x02, 0x1E, 0x65, 0xB8,
+        0x91, 0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8,
+        0x33, 0x9C,
     ];
-    let suite = [0x1301, 0x1302, 0x1303].into_iter().find(|s| ch.cipher_suites.contains(s));
-    let suite = suite.or(ch.cipher_suites.first().copied()).unwrap_or(0x1301);
-    let mut body = [&[3, 3][..], &RANDOM, &[ch.session_id.len() as u8], &ch.session_id].concat();
+    let suite = [0x1301, 0x1302, 0x1303]
+        .into_iter()
+        .find(|s| ch.cipher_suites.contains(s));
+    let suite = suite
+        .or(ch.cipher_suites.first().copied())
+        .unwrap_or(0x1301);
+    let mut body = [
+        &[3, 3][..],
+        &RANDOM,
+        &[ch.session_id.len() as u8],
+        &ch.session_id,
+    ]
+    .concat();
     body.extend_from_slice(&suite.to_be_bytes());
     body.push(0); // compression
-    let exts = [&[0, 43, 0, 2, 3, 4][..], &[0, 51, 0, 2], &group.to_be_bytes()].concat(); // supported_versions=1.3, key_share
+    let exts = [
+        &[0, 43, 0, 2, 3, 4][..],
+        &[0, 51, 0, 2],
+        &group.to_be_bytes(),
+    ]
+    .concat(); // supported_versions=1.3, key_share
     body.extend_from_slice(&(exts.len() as u16).to_be_bytes());
     body.extend_from_slice(&exts);
     let hs = [&[2, 0][..], &(body.len() as u16).to_be_bytes(), &body].concat();
@@ -222,10 +244,15 @@ async fn handle(mut s: TcpStream, peer: String, cfg: &Cfg) -> Report {
         Persona::FirstSegmentOnly => {
             let first = &buf[..buf.len().min(cfg.first_segment_bytes)];
             if hello::parse(first) == Err(hello::Error::Incomplete) {
-                r.action = format!("RST: ClientHello not complete in the first {} B", cfg.first_segment_bytes);
+                r.action = format!(
+                    "RST: ClientHello not complete in the first {} B",
+                    cfg.first_segment_bytes
+                );
                 reset(s);
             } else {
-                r.action = "ClientHello complete in the first segment: sent handshake_failure alert".into();
+                r.action =
+                    "ClientHello complete in the first segment: sent handshake_failure alert"
+                        .into();
                 let _ = s.write_all(&ALERT_HANDSHAKE_FAILURE).await;
             }
         }
@@ -239,15 +266,24 @@ fn name(p: Persona) -> String {
 }
 
 fn print_text(r: &Report) {
-    println!("== {}  persona: {}  reads: {:?}", r.peer, name(r.persona), r.reads);
+    println!(
+        "== {}  persona: {}  reads: {:?}",
+        r.peer,
+        name(r.persona),
+        r.reads
+    );
     println!("   action: {}", r.action);
-    if let Some(e) = &r.error { println!("   error: {e}"); }
+    if let Some(e) = &r.error {
+        println!("   error: {e}");
+    }
     for (n, h) in [("", &r.hello), ("2nd ", &r.hello2)] {
         let Some(h) = h else { continue };
         println!("   {n}SNI: {}", h.sni.as_deref().unwrap_or("-"));
         println!("   {n}ClientHello: {} B on the wire", h.wire_bytes);
         println!("   {n}groups: {}", h.groups.join(", "));
-        for k in &h.key_shares { println!("   {n}key_share: {} ({} B)", k.group, k.bytes); }
+        for k in &h.key_shares {
+            println!("   {n}key_share: {} ({} B)", k.group, k.bytes);
+        }
     }
 }
 
@@ -256,21 +292,38 @@ fn die(e: impl std::fmt::Display) -> ! {
     std::process::exit(1)
 }
 
-async fn serve(listen: String, persona: Persona, first_segment_bytes: usize, json: bool) -> std::io::Result<()> {
+async fn serve(
+    listen: String,
+    persona: Persona,
+    first_segment_bytes: usize,
+    json: bool,
+) -> std::io::Result<()> {
     let l = TcpListener::bind(&listen).await?;
     eprintln!("pqfault listening on {listen} (persona: {})", name(persona));
     serve_on(l, persona, first_segment_bytes, json).await
 }
 
 /// The accept loop, on a listener the caller already bound (tests bind port 0).
-async fn serve_on(l: TcpListener, persona: Persona, first_segment_bytes: usize, json: bool) -> std::io::Result<()> {
-    let cfg: &'static Cfg = Box::leak(Box::new(Cfg { persona, first_segment_bytes }));
+async fn serve_on(
+    l: TcpListener,
+    persona: Persona,
+    first_segment_bytes: usize,
+    json: bool,
+) -> std::io::Result<()> {
+    let cfg: &'static Cfg = Box::leak(Box::new(Cfg {
+        persona,
+        first_segment_bytes,
+    }));
     loop {
         let (s, peer) = l.accept().await?;
         s.set_nodelay(true)?;
         tokio::spawn(async move {
             let r = handle(s, peer.to_string(), cfg).await;
-            if json { println!("{}", serde_json::to_string(&r).unwrap()) } else { print_text(&r) }
+            if json {
+                println!("{}", serde_json::to_string(&r).unwrap())
+            } else {
+                print_text(&r)
+            }
         });
     }
 }
@@ -278,18 +331,57 @@ async fn serve_on(l: TcpListener, persona: Persona, first_segment_bytes: usize, 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     match Cli::parse().cmd {
-        Cmd::Serve { listen, persona, first_segment_bytes, json } => serve(listen, persona, first_segment_bytes, json).await,
-        Cmd::Proxy { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json } => {
-            proxy::run(proxy::Opts { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json }).await
+        Cmd::Serve {
+            listen,
+            persona,
+            first_segment_bytes,
+            json,
+        } => serve(listen, persona, first_segment_bytes, json).await,
+        Cmd::Proxy {
+            listen,
+            upstream,
+            split,
+            delay_ms,
+            strip_pq,
+            reset_unknown_group,
+            first_segment_bytes,
+            json,
+        } => {
+            proxy::run(proxy::Opts {
+                listen,
+                upstream,
+                split,
+                delay_ms,
+                strip_pq,
+                reset_unknown_group,
+                first_segment_bytes,
+                json,
+            })
+            .await
         }
-        Cmd::Quic { listen, persona, json } => quic::run(&listen, persona, json).await,
+        Cmd::Quic {
+            listen,
+            persona,
+            json,
+        } => quic::run(&listen, persona, json).await,
         Cmd::Run { file } => match scenario::load(&file).unwrap_or_else(|e| die(e)) {
-            scenario::Scenario::Serve { listen, persona, first_segment_bytes, json } => serve(listen, persona, first_segment_bytes, json).await,
+            scenario::Scenario::Serve {
+                listen,
+                persona,
+                first_segment_bytes,
+                json,
+            } => serve(listen, persona, first_segment_bytes, json).await,
             scenario::Scenario::Proxy(o) => proxy::run(o).await,
-            scenario::Scenario::Quic { listen, persona, json } => quic::run(&listen, persona, json).await,
+            scenario::Scenario::Quic {
+                listen,
+                persona,
+                json,
+            } => quic::run(&listen, persona, json).await,
         },
         Cmd::Replay { pcap, target, flow } => {
-            replay::run(&pcap, &target, flow).await.unwrap_or_else(|e| die(e));
+            replay::run(&pcap, &target, flow)
+                .await
+                .unwrap_or_else(|e| die(e));
             Ok(())
         }
         Cmd::Analyze { pcap, json } => {
@@ -309,7 +401,15 @@ mod tests {
         let addr = l.local_addr().unwrap();
         let srv = tokio::spawn(async move {
             let (s, p) = l.accept().await.unwrap();
-            handle(s, p.to_string(), &Cfg { persona, first_segment_bytes: seg }).await
+            handle(
+                s,
+                p.to_string(),
+                &Cfg {
+                    persona,
+                    first_segment_bytes: seg,
+                },
+            )
+            .await
         });
         let mut c = TcpStream::connect(addr).await.unwrap();
         c.write_all(hello).await.unwrap();
@@ -320,7 +420,15 @@ mod tests {
             got.resize(u16::from_be_bytes([hdr[3], hdr[4]]) as usize, 0);
             c.read_exact(&mut got).await.unwrap();
             // second ClientHello, as a real client sends it (CCS first)
-            c.write_all(&[vec![0x14, 3, 3, 0, 1, 1], hello::sample("x.test", &[(MLKEM, 1216)])].concat()).await.unwrap();
+            c.write_all(
+                &[
+                    vec![0x14, 3, 3, 0, 1, 1],
+                    hello::sample("x.test", &[(MLKEM, 1216)]),
+                ]
+                .concat(),
+            )
+            .await
+            .unwrap();
             Ok(got)
         } else {
             c.read_to_end(&mut got).await.map(|_| got)
@@ -340,17 +448,45 @@ mod tests {
 
     #[tokio::test]
     async fn reset_unknown_group_resets_only_on_mlkem() {
-        let (r, res) = run(Persona::ResetUnknownGroup, 1460, &hello::sample("x.test", &[(MLKEM, 1216)])).await;
-        assert!(r.action.starts_with("RST") && res.is_err(), "{} {res:?}", r.action);
-        let (r, res) = run(Persona::ResetUnknownGroup, 1460, &hello::sample("x.test", &[(0x1D, 32)])).await;
+        let (r, res) = run(
+            Persona::ResetUnknownGroup,
+            1460,
+            &hello::sample("x.test", &[(MLKEM, 1216)]),
+        )
+        .await;
+        assert!(
+            r.action.starts_with("RST") && res.is_err(),
+            "{} {res:?}",
+            r.action
+        );
+        let (r, res) = run(
+            Persona::ResetUnknownGroup,
+            1460,
+            &hello::sample("x.test", &[(0x1D, 32)]),
+        )
+        .await;
         assert_eq!((r.action.as_str(), res.unwrap()), ("closed", vec![]));
     }
 
     #[tokio::test]
     async fn first_segment_only_fails_on_big_hello_not_on_small() {
-        let (r, res) = run(Persona::FirstSegmentOnly, 1000, &hello::sample("x.test", &[(MLKEM, 1216), (0x1D, 32)])).await;
-        assert!(r.action.starts_with("RST") && res.is_err(), "{} {res:?}", r.action);
-        let (r, res) = run(Persona::FirstSegmentOnly, 1000, &hello::sample("x.test", &[(0x1D, 32)])).await;
+        let (r, res) = run(
+            Persona::FirstSegmentOnly,
+            1000,
+            &hello::sample("x.test", &[(MLKEM, 1216), (0x1D, 32)]),
+        )
+        .await;
+        assert!(
+            r.action.starts_with("RST") && res.is_err(),
+            "{} {res:?}",
+            r.action
+        );
+        let (r, res) = run(
+            Persona::FirstSegmentOnly,
+            1000,
+            &hello::sample("x.test", &[(0x1D, 32)]),
+        )
+        .await;
         assert!(r.action.contains("handshake_failure") && res.unwrap() == ALERT_HANDSHAKE_FAILURE);
     }
 
@@ -361,9 +497,15 @@ mod tests {
     #[test]
     fn parses_real_go_captures() {
         let h = hello::parse(GO_MLKEM).unwrap();
-        assert_eq!((h.sni.as_deref(), h.wire_bytes), (Some("capture.test"), 1510));
+        assert_eq!(
+            (h.sni.as_deref(), h.wire_bytes),
+            (Some("capture.test"), 1510)
+        );
         assert_eq!(h.groups[0], "X25519MLKEM768");
-        assert_eq!(h.key_shares.iter().map(|k| k.bytes).collect::<Vec<_>>(), [1216, 32]);
+        assert_eq!(
+            h.key_shares.iter().map(|k| k.bytes).collect::<Vec<_>>(),
+            [1216, 32]
+        );
         let h = hello::parse(GO_CLASSICAL).unwrap();
         assert_eq!((h.groups.len(), h.wire_bytes), (4, 288));
     }
@@ -372,7 +514,11 @@ mod tests {
     #[tokio::test]
     async fn real_go_hello_breaks_first_segment_only_unless_mlkem_disabled() {
         let (r, res) = run(Persona::FirstSegmentOnly, 1460, GO_MLKEM).await;
-        assert!(r.action.starts_with("RST") && res.is_err(), "{} {res:?}", r.action);
+        assert!(
+            r.action.starts_with("RST") && res.is_err(),
+            "{} {res:?}",
+            r.action
+        );
         let (r, res) = run(Persona::FirstSegmentOnly, 1460, GO_CLASSICAL).await;
         assert!(r.action.contains("handshake_failure") && res.unwrap() == ALERT_HANDSHAKE_FAILURE);
         let (r, res) = run(Persona::ResetUnknownGroup, 1460, GO_MLKEM).await;

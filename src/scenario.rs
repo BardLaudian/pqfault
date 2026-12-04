@@ -2,8 +2,12 @@
 use crate::{Persona, proxy::Opts};
 use serde::Deserialize;
 
-fn listen() -> String { "127.0.0.1:4433".into() }
-fn mtu() -> usize { 1460 }
+fn listen() -> String {
+    "127.0.0.1:4433".into()
+}
+fn mtu() -> usize {
+    1460
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
@@ -51,7 +55,10 @@ mod tests {
 
     #[test]
     fn typos_are_rejected() {
-        assert!(toml::from_str::<Scenario>("mode = \"serve\"\npersona = \"sink\"\nlisen = \"x\"").is_err());
+        assert!(
+            toml::from_str::<Scenario>("mode = \"serve\"\npersona = \"sink\"\nlisen = \"x\"")
+                .is_err()
+        );
         assert!(toml::from_str::<Scenario>("mode = \"serve\"\npersona = \"nope\"").is_err());
     }
 }

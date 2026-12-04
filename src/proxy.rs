@@ -3,7 +3,7 @@ use crate::hello;
 use serde::Serialize;
 use std::time::Duration;
 use tokio::{
-    io::{copy_bidirectional, AsyncWriteExt},
+    io::{AsyncWriteExt, copy_bidirectional},
     net::{TcpListener, TcpStream},
     time::sleep,
 };
@@ -40,7 +40,11 @@ struct Report {
 }
 
 async fn handle(mut c: TcpStream, peer: String, o: &Opts) -> Report {
-    let mut r = Report { peer, action: "forwarded unchanged".into(), ..Default::default() };
+    let mut r = Report {
+        peer,
+        action: "forwarded unchanged".into(),
+        ..Default::default()
+    };
     let (buf, h) = match crate::read_hello(&mut c, &mut vec![]).await {
         Ok(x) => x,
         Err(e) => {
@@ -69,7 +73,11 @@ async fn handle(mut c: TcpStream, peer: String, o: &Opts) -> Report {
         match hello::strip_groups(&buf, |g| !hello::legacy_known(g)) {
             Ok(ch) => {
                 out = [ch, buf[h.consumed..].to_vec()].concat();
-                r.action = format!("stripped hybrid groups ({} B -> {} B)", buf.len(), out.len());
+                r.action = format!(
+                    "stripped hybrid groups ({} B -> {} B)",
+                    buf.len(),
+                    out.len()
+                );
             }
             Err(e) => r.error = Some(e.to_string()),
         }
@@ -94,7 +102,12 @@ async fn handle(mut c: TcpStream, peer: String, o: &Opts) -> Report {
         r.chunks.push(chunk.len());
     }
     if r.chunks.len() > 1 || o.delay_ms > 0 {
-        r.action = format!("{}; split into {} write(s), {} ms delay", r.action, r.chunks.len(), o.delay_ms);
+        r.action = format!(
+            "{}; split into {} write(s), {} ms delay",
+            r.action,
+            r.chunks.len(),
+            o.delay_ms
+        );
     }
     match copy_bidirectional(&mut c, &mut up).await {
         Ok((u, d)) => (r.bytes_up, r.bytes_down) = (u, d),
@@ -105,7 +118,16 @@ async fn handle(mut c: TcpStream, peer: String, o: &Opts) -> Report {
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { listen: "127.0.0.1:4433".into(), upstream: String::new(), split: None, delay_ms: 0, strip_pq: false, reset_unknown_group: false, first_segment_bytes: None, json: false }
+        Opts {
+            listen: "127.0.0.1:4433".into(),
+            upstream: String::new(),
+            split: None,
+            delay_ms: 0,
+            strip_pq: false,
+            reset_unknown_group: false,
+            first_segment_bytes: None,
+            json: false,
+        }
     }
 }
 
@@ -121,9 +143,20 @@ pub async fn run(o: Opts) -> std::io::Result<()> {
             if o.json {
                 println!("{}", serde_json::to_string(&r).unwrap());
             } else {
-                println!("== {}  SNI: {}  ClientHello: {} B  chunks: {:?}", r.peer, r.sni.as_deref().unwrap_or("-"), r.client_hello_bytes, r.chunks);
-                println!("   action: {}  up/down: {}/{} B", r.action, r.bytes_up, r.bytes_down);
-                if let Some(e) = &r.error { println!("   error: {e}"); }
+                println!(
+                    "== {}  SNI: {}  ClientHello: {} B  chunks: {:?}",
+                    r.peer,
+                    r.sni.as_deref().unwrap_or("-"),
+                    r.client_hello_bytes,
+                    r.chunks
+                );
+                println!(
+                    "   action: {}  up/down: {}/{} B",
+                    r.action, r.bytes_up, r.bytes_down
+                );
+                if let Some(e) = &r.error {
+                    println!("   error: {e}");
+                }
             }
         });
     }
@@ -137,20 +170,39 @@ mod tests {
     const GO_MLKEM: &[u8] = include_bytes!("../tests/fixtures/go-mlkem.bin");
 
     fn opts(upstream: String) -> Opts {
-        Opts { listen: String::new(), upstream, split: None, delay_ms: 0, strip_pq: false, reset_unknown_group: false, first_segment_bytes: None, json: false }
+        Opts {
+            listen: String::new(),
+            upstream,
+            split: None,
+            delay_ms: 0,
+            strip_pq: false,
+            reset_unknown_group: false,
+            first_segment_bytes: None,
+            json: false,
+        }
     }
 
     /// Upstream that records everything the proxy sends and answers "ok"; returns (what it got, report, client read).
     async fn run_once(o: Opts) -> (Vec<u8>, Report, std::io::Result<Vec<u8>>) {
         let up = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let o = Opts { upstream: up.local_addr().unwrap().to_string(), ..o };
+        let o = Opts {
+            upstream: up.local_addr().unwrap().to_string(),
+            ..o
+        };
         let srv = tokio::spawn(async move {
-            let Ok(Ok((mut s, _))) = tokio::time::timeout(Duration::from_secs(2), up.accept()).await else { return vec![] };
+            let Ok(Ok((mut s, _))) =
+                tokio::time::timeout(Duration::from_secs(2), up.accept()).await
+            else {
+                return vec![];
+            };
             let mut got = Vec::new();
             // read until the whole ClientHello parsed, then answer
             while hello::parse(&got) == Err(hello::Error::Incomplete) {
                 let mut b = [0u8; 4096];
-                match s.read(&mut b).await { Ok(0) | Err(_) => break, Ok(n) => got.extend_from_slice(&b[..n]) }
+                match s.read(&mut b).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got.extend_from_slice(&b[..n]),
+                }
             }
             let _ = s.write_all(b"ok").await;
             got
@@ -173,13 +225,20 @@ mod tests {
     #[tokio::test]
     async fn passes_the_hello_through_unchanged() {
         let (got, r, res) = run_once(opts(String::new())).await;
-        assert_eq!((got.as_slice(), res.unwrap().as_slice()), (GO_MLKEM, &b"ok"[..]));
+        assert_eq!(
+            (got.as_slice(), res.unwrap().as_slice()),
+            (GO_MLKEM, &b"ok"[..])
+        );
         assert_eq!(r.chunks, [GO_MLKEM.len()]);
     }
 
     #[tokio::test]
     async fn splits_and_delays() {
-        let o = Opts { split: Some(600), delay_ms: 20, ..opts(String::new()) };
+        let o = Opts {
+            split: Some(600),
+            delay_ms: 20,
+            ..opts(String::new())
+        };
         let (got, r, res) = run_once(o).await;
         assert_eq!((got.as_slice(), res.is_ok()), (GO_MLKEM, true));
         assert_eq!(r.chunks, [600, 600, 310]);
@@ -187,22 +246,53 @@ mod tests {
 
     #[tokio::test]
     async fn strips_the_hybrid_group() {
-        let (got, r, _) = run_once(Opts { strip_pq: true, ..opts(String::new()) }).await;
+        let (got, r, _) = run_once(Opts {
+            strip_pq: true,
+            ..opts(String::new())
+        })
+        .await;
         let ch = hello::parse(&got).unwrap();
         assert_eq!(ch.sni.as_deref(), Some("capture.test"));
-        assert!(!ch.groups.iter().any(|g| g.contains("MLKEM")) && ch.key_shares.len() == 1, "{:?}", ch.groups);
+        assert!(
+            !ch.groups.iter().any(|g| g.contains("MLKEM")) && ch.key_shares.len() == 1,
+            "{:?}",
+            ch.groups
+        );
         assert_eq!(got.len(), GO_MLKEM.len() - 1216 - 4 - 2);
         assert!(r.action.starts_with("stripped"));
     }
 
     #[tokio::test]
     async fn resets_the_client() {
-        for o in [Opts { reset_unknown_group: true, ..opts(String::new()) }, Opts { first_segment_bytes: Some(1460), ..opts(String::new()) }] {
+        for o in [
+            Opts {
+                reset_unknown_group: true,
+                ..opts(String::new())
+            },
+            Opts {
+                first_segment_bytes: Some(1460),
+                ..opts(String::new())
+            },
+        ] {
             let out = exchange(&[GO_MLKEM], b"ok", o).await;
-            assert!(out.report.action.starts_with("RST") && out.client.is_err() && out.upstream.is_none(), "{}", out.report.action);
+            assert!(
+                out.report.action.starts_with("RST")
+                    && out.client.is_err()
+                    && out.upstream.is_none(),
+                "{}",
+                out.report.action
+            );
         }
         // a hello that fits the first segment is not reset
-        let out = exchange(&[GO_MLKEM], b"ok", Opts { first_segment_bytes: Some(2000), ..opts(String::new()) }).await;
+        let out = exchange(
+            &[GO_MLKEM],
+            b"ok",
+            Opts {
+                first_segment_bytes: Some(2000),
+                ..opts(String::new())
+            },
+        )
+        .await;
         assert!(out.client.is_ok(), "{}", out.report.action);
     }
 
@@ -220,7 +310,10 @@ mod tests {
     /// answers `reply` and records what it gets.
     async fn exchange(send: &[&[u8]], reply: &[u8], o: Opts) -> Out {
         let up = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let o = Opts { upstream: up.local_addr().unwrap().to_string(), ..o };
+        let o = Opts {
+            upstream: up.local_addr().unwrap().to_string(),
+            ..o
+        };
         let (conn_tx, conn_rx) = tokio::sync::oneshot::channel();
         let reply_up = reply.to_vec();
         let srv = tokio::spawn(async move {
@@ -256,13 +349,20 @@ mod tests {
         drop(c);
         let report = px.await.unwrap();
         // A connection the proxy made is already in the listener's backlog, so this is instant when it connected.
-        let upstream = if tokio::time::timeout(Duration::from_millis(30), conn_rx).await.is_ok() {
+        let upstream = if tokio::time::timeout(Duration::from_millis(30), conn_rx)
+            .await
+            .is_ok()
+        {
             Some(srv.await.unwrap())
         } else {
             srv.abort();
             None
         };
-        Out { upstream, report, client }
+        Out {
+            upstream,
+            report,
+            client,
+        }
     }
 
     fn pattern(n: usize) -> Vec<u8> {
@@ -275,8 +375,18 @@ mod tests {
         let o = exchange(&[GO_MLKEM, &up_data], &reply, opts(String::new())).await;
         assert_eq!(o.upstream.unwrap(), [GO_MLKEM, &up_data[..]].concat());
         assert_eq!(o.client.unwrap(), reply);
-        assert_eq!((o.report.action.as_str(), o.report.bytes_down, o.report.error), ("forwarded unchanged", 200_000, None));
-        assert_eq!((o.report.sni.as_deref(), o.report.client_hello_bytes), (Some("capture.test"), GO_MLKEM.len()));
+        assert_eq!(
+            (
+                o.report.action.as_str(),
+                o.report.bytes_down,
+                o.report.error
+            ),
+            ("forwarded unchanged", 200_000, None)
+        );
+        assert_eq!(
+            (o.report.sni.as_deref(), o.report.client_hello_bytes),
+            (Some("capture.test"), GO_MLKEM.len())
+        );
     }
 
     #[tokio::test]
@@ -293,7 +403,15 @@ mod tests {
             (usize::MAX, vec![1510]),
         ];
         for (split, chunks) in cases {
-            let o = exchange(&[GO_MLKEM], b"ok", Opts { split: Some(split), ..opts(String::new()) }).await;
+            let o = exchange(
+                &[GO_MLKEM],
+                b"ok",
+                Opts {
+                    split: Some(split),
+                    ..opts(String::new())
+                },
+            )
+            .await;
             assert_eq!(o.report.chunks, chunks, "split {split}");
             assert_eq!(o.upstream.unwrap(), GO_MLKEM, "split {split}");
             assert_eq!(o.client.unwrap(), b"ok");
@@ -304,27 +422,72 @@ mod tests {
     async fn delay_is_applied_before_every_chunk() {
         for (split, chunks, min_ms) in [(Some(700), 3, 90), (Some(400), 4, 120), (None, 1, 30)] {
             let t = std::time::Instant::now();
-            let o = exchange(&[GO_MLKEM], b"ok", Opts { split, delay_ms: 30, ..opts(String::new()) }).await;
-            assert!(t.elapsed() >= Duration::from_millis(min_ms), "split {split:?}: {:?}", t.elapsed());
-            assert_eq!((o.report.chunks.len(), o.upstream.unwrap()), (chunks, GO_MLKEM.to_vec()));
-            assert!(o.report.action.contains("30 ms delay"), "{}", o.report.action);
+            let o = exchange(
+                &[GO_MLKEM],
+                b"ok",
+                Opts {
+                    split,
+                    delay_ms: 30,
+                    ..opts(String::new())
+                },
+            )
+            .await;
+            assert!(
+                t.elapsed() >= Duration::from_millis(min_ms),
+                "split {split:?}: {:?}",
+                t.elapsed()
+            );
+            assert_eq!(
+                (o.report.chunks.len(), o.upstream.unwrap()),
+                (chunks, GO_MLKEM.to_vec())
+            );
+            assert!(
+                o.report.action.contains("30 ms delay"),
+                "{}",
+                o.report.action
+            );
         }
     }
 
     #[tokio::test]
     async fn strip_pq_keeps_what_follows_the_hello_and_leaves_classical_hellos_alone() {
-        let o = exchange(&[GO_MLKEM, b"TAIL"], b"ok", Opts { strip_pq: true, ..opts(String::new()) }).await;
+        let o = exchange(
+            &[GO_MLKEM, b"TAIL"],
+            b"ok",
+            Opts {
+                strip_pq: true,
+                ..opts(String::new())
+            },
+        )
+        .await;
         let got = o.upstream.unwrap();
         let ch = hello::parse(&got).unwrap();
         assert_eq!(&got[ch.consumed..], b"TAIL");
-        assert_eq!((ch.groups.iter().any(|g| g.contains("MLKEM")), ch.key_shares.len()), (false, 1));
+        assert_eq!(
+            (
+                ch.groups.iter().any(|g| g.contains("MLKEM")),
+                ch.key_shares.len()
+            ),
+            (false, 1)
+        );
         assert_eq!(ch.sni.as_deref(), Some("capture.test"));
 
         let before = hello::parse(GO_CLASSIC).unwrap();
-        let o = exchange(&[GO_CLASSIC, b"TAIL"], b"ok", Opts { strip_pq: true, ..opts(String::new()) }).await;
+        let o = exchange(
+            &[GO_CLASSIC, b"TAIL"],
+            b"ok",
+            Opts {
+                strip_pq: true,
+                ..opts(String::new())
+            },
+        )
+        .await;
         let got = o.upstream.unwrap();
         let after = hello::parse(&got).unwrap();
-        assert_eq!((&after.groups, &after.key_shares, &got[after.consumed..]), (&before.groups, &before.key_shares, &b"TAIL"[..]));
+        assert_eq!(
+            (&after.groups, &after.key_shares, &got[after.consumed..]),
+            (&before.groups, &before.key_shares, &b"TAIL"[..])
+        );
     }
 
     #[tokio::test]
@@ -332,53 +495,148 @@ mod tests {
         use crate::hello::sample;
         // (key share group, should be reset)
         let cases = [
-            (0x11EC, true), (0x11EB, true), (0x11ED, true), (0x6399, true), (0x1234, true), // hybrids and unknown
-            (0x1D, false), (0x1E, false), (0x17, false), (0x100, false), (0x0A0A, false),   // x25519, x448, P-256, ffdhe2048, GREASE
+            (0x11EC, true),
+            (0x11EB, true),
+            (0x11ED, true),
+            (0x6399, true),
+            (0x1234, true), // hybrids and unknown
+            (0x1D, false),
+            (0x1E, false),
+            (0x17, false),
+            (0x100, false),
+            (0x0A0A, false), // x25519, x448, P-256, ffdhe2048, GREASE
         ];
         for (g, reset) in cases {
-            let hello = sample("t.test", &[(g, if g == 0x1D { 32 } else { 100 }), (0x1D, 32)]);
-            let o = exchange(&[&hello], b"ok", Opts { reset_unknown_group: true, ..opts(String::new()) }).await;
+            let hello = sample(
+                "t.test",
+                &[(g, if g == 0x1D { 32 } else { 100 }), (0x1D, 32)],
+            );
+            let o = exchange(
+                &[&hello],
+                b"ok",
+                Opts {
+                    reset_unknown_group: true,
+                    ..opts(String::new())
+                },
+            )
+            .await;
             if reset {
-                assert!(o.report.action.starts_with("RST: unknown key share group"), "{g:#x}: {}", o.report.action);
+                assert!(
+                    o.report.action.starts_with("RST: unknown key share group"),
+                    "{g:#x}: {}",
+                    o.report.action
+                );
                 assert!(o.client.is_err() && o.upstream.is_none(), "{g:#x}");
             } else {
-                assert_eq!((o.client.unwrap(), o.upstream.unwrap()), (b"ok".to_vec(), hello), "{g:#x}");
+                assert_eq!(
+                    (o.client.unwrap(), o.upstream.unwrap()),
+                    (b"ok".to_vec(), hello),
+                    "{g:#x}"
+                );
             }
         }
         // OpenSSL advertises ML-KEM in supported_groups but sends only an x25519 share: not reset
-        let flows = crate::analyze::analyze(include_bytes!("../tests/fixtures/openssl-hrr.pcap")).unwrap();
+        let flows =
+            crate::analyze::analyze(include_bytes!("../tests/fixtures/openssl-hrr.pcap")).unwrap();
         let hello = flows[0].raw_hello.clone();
-        assert!(hello::parse(&hello).unwrap().groups.iter().any(|g| g.contains("MLKEM")));
-        let o = exchange(&[&hello], b"ok", Opts { reset_unknown_group: true, ..opts(String::new()) }).await;
+        assert!(
+            hello::parse(&hello)
+                .unwrap()
+                .groups
+                .iter()
+                .any(|g| g.contains("MLKEM"))
+        );
+        let o = exchange(
+            &[&hello],
+            b"ok",
+            Opts {
+                reset_unknown_group: true,
+                ..opts(String::new())
+            },
+        )
+        .await;
         assert_eq!(o.upstream.unwrap(), hello);
     }
 
     #[tokio::test]
     async fn first_segment_bytes_resets_unless_the_hello_fits() {
         for (hello, n, reset) in [
-            (GO_MLKEM, 0, true), (GO_MLKEM, 1, true), (GO_MLKEM, 1460, true), (GO_MLKEM, 1509, true),
-            (GO_MLKEM, 1510, false), (GO_MLKEM, 1511, false),
-            (GO_CLASSIC, 287, true), (GO_CLASSIC, 288, false), (GO_CLASSIC, 1460, false),
+            (GO_MLKEM, 0, true),
+            (GO_MLKEM, 1, true),
+            (GO_MLKEM, 1460, true),
+            (GO_MLKEM, 1509, true),
+            (GO_MLKEM, 1510, false),
+            (GO_MLKEM, 1511, false),
+            (GO_CLASSIC, 287, true),
+            (GO_CLASSIC, 288, false),
+            (GO_CLASSIC, 1460, false),
         ] {
-            let o = exchange(&[hello], b"ok", Opts { first_segment_bytes: Some(n), ..opts(String::new()) }).await;
-            assert_eq!(o.client.is_err(), reset, "{} B hello, limit {n}", hello.len());
-            assert_eq!(o.upstream.is_none(), reset, "{} B hello, limit {n}", hello.len());
-            assert_eq!(o.report.action.starts_with("RST"), reset, "{}", o.report.action);
+            let o = exchange(
+                &[hello],
+                b"ok",
+                Opts {
+                    first_segment_bytes: Some(n),
+                    ..opts(String::new())
+                },
+            )
+            .await;
+            assert_eq!(
+                o.client.is_err(),
+                reset,
+                "{} B hello, limit {n}",
+                hello.len()
+            );
+            assert_eq!(
+                o.upstream.is_none(),
+                reset,
+                "{} B hello, limit {n}",
+                hello.len()
+            );
+            assert_eq!(
+                o.report.action.starts_with("RST"),
+                reset,
+                "{}",
+                o.report.action
+            );
         }
     }
 
     #[tokio::test]
     async fn faults_combine() {
         // strip + split + delay: the upstream gets the stripped hello in small writes
-        let o = exchange(&[GO_MLKEM], b"ok", Opts { strip_pq: true, split: Some(100), delay_ms: 5, ..opts(String::new()) }).await;
+        let o = exchange(
+            &[GO_MLKEM],
+            b"ok",
+            Opts {
+                strip_pq: true,
+                split: Some(100),
+                delay_ms: 5,
+                ..opts(String::new())
+            },
+        )
+        .await;
         let got = o.upstream.unwrap();
-        assert!(!hello::parse(&got).unwrap().groups.iter().any(|g| g.contains("MLKEM")));
+        assert!(
+            !hello::parse(&got)
+                .unwrap()
+                .groups
+                .iter()
+                .any(|g| g.contains("MLKEM"))
+        );
         assert_eq!(o.report.chunks.iter().sum::<usize>(), got.len());
         assert!(o.report.chunks.iter().all(|c| *c <= 100));
         // a reset fault wins over everything else: nothing is forwarded
         for o in [
-            Opts { strip_pq: true, reset_unknown_group: true, ..opts(String::new()) },
-            Opts { split: Some(10), first_segment_bytes: Some(100), ..opts(String::new()) },
+            Opts {
+                strip_pq: true,
+                reset_unknown_group: true,
+                ..opts(String::new())
+            },
+            Opts {
+                split: Some(10),
+                first_segment_bytes: Some(100),
+                ..opts(String::new())
+            },
         ] {
             let out = exchange(&[GO_MLKEM], b"ok", o).await;
             assert!(out.upstream.is_none() && out.client.is_err() && out.report.chunks.is_empty());
@@ -390,7 +648,10 @@ mod tests {
         for send in [&b"GET / HTTP/1.1\r\n\r\n"[..], &GO_MLKEM[..700], &[][..]] {
             let o = exchange(&[send], b"", opts(String::new())).await;
             assert!(o.upstream.is_none(), "{} B", send.len());
-            assert_eq!((o.client.unwrap(), o.report.action.as_str()), (vec![], "closed"));
+            assert_eq!(
+                (o.client.unwrap(), o.report.action.as_str()),
+                (vec![], "closed")
+            );
             assert!(o.report.error.is_some());
         }
     }
@@ -402,7 +663,10 @@ mod tests {
         drop(l);
         let front = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = front.local_addr().unwrap();
-        let o = Opts { upstream: dead.clone(), ..opts(String::new()) };
+        let o = Opts {
+            upstream: dead.clone(),
+            ..opts(String::new())
+        };
         let px = tokio::spawn(async move {
             let (s, p) = front.accept().await.unwrap();
             handle(s, p.to_string(), &o).await
