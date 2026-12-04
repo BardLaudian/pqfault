@@ -7,4 +7,5 @@ else `target/release/pqfault`). `IMAGE=traefik:v2.10.7 ./interop/run.sh traefik`
 The `*-old.txt` results were run with Traefik v2.10.7, HAProxy 2.8, nginx 1.18, httpd 2.4.46, Caddy 2.6 and Envoy v1.27.0.
 
 `results/` holds the output of the last run. The certificate is generated on each run and thrown away.
-Not covered here: Squid (see [docs/interop.md](../docs/interop.md)).
+`./interop/squid.sh` does the same for Squid (curl -> Squid -> `pqfault proxy` -> Caddy) in its three `ssl_bump` modes; the faults hit Squid's leg to the origin.
+Not covered here: Tailscale and cloudflared (see [docs/interop.md](../docs/interop.md)).

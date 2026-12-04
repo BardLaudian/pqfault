@@ -16,6 +16,7 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | Path MTU split through WireGuard | WireGuard, `wg0` MTU 1420 | the 1510 B hello travels as two segments [1368, 142]; `analyze` says `reset-split-hello` | `wireguard-mtu-split.pcap` | 2026-12-04 |
 | `pqfault proxy` in front of Traefik 3.8.0, HAProxy 3.5.0, nginx 1.31.10, Apache 2.4.71, Caddy 2.11.9, Envoy 1.40.2 | curl 8.23 / OpenSSL 3.5.10 | no fault and `--split 200 --delay-ms 50`: X25519MLKEM768 negotiated; `--reset-unknown-group` and `--first-segment-bytes 1460`: ML-KEM client reset, classical ok; `--strip-pq`: `decryption failed or bad record mac`; HRR client survives everything except `--strip-pq` | `interop/run.sh <server>` (configs in `interop/`), output in `interop/results/<server>.txt` | 2026-12-04 |
 | the same in front of older versions: Traefik 2.10.7, HAProxy 2.8.33, nginx 1.18.0, Apache 2.4.46, Caddy 2.6.4, Envoy 1.27.0 | curl 8.23 / OpenSSL 3.5.10 | same faults, same results, except that all but HAProxy 2.8 have no ML-KEM and negotiate **x25519** (HAProxy 2.8 links OpenSSL 3.5 and still negotiates X25519MLKEM768); nginx 1.18 answers `--strip-pq` with a TLS alert instead of `bad record mac` | `IMAGE=<old image> interop/run.sh <server>`, output in `interop/results/<server>-old.txt` | 2026-12-04 |
+| Squid as a TLS-inspecting proxy in front of Caddy | Squid 7.8 (Alpine package), curl 8.23 / OpenSSL 3.5.10 | `peek + splice`: ML-KEM client fails under `--reset-unknown-group`, `--first-segment-bytes 1460` and `--strip-pq`, classical client ok; `peek + stare + splice` and `bump`: Squid re-originates the connection, so **both clients get a 503** under those same faults; no fault and `--split`: ok in all three | `interop/squid.sh` (Dockerfile and config in `interop/squid/`), output in `interop/results/squid.txt` | 2026-12-04 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
 ## Unverified: run by hand, no evidence in the repository
@@ -26,7 +27,6 @@ reproduce them from this repository. Treat them as observations, not results.
 | Client / server | Version | What was observed |
 |---|---|---|
 | OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
-| Squid as an inspecting proxy | Squid 7.8 | handles a 1.5 KB ML-KEM hello when peeking, splicing or bumping; once it re-originates the connection it offers ML-KEM to the origin whatever the client offered |
 | Tailscale | 1.104.7 with Headscale 0.29.8 | personas behave as on loopback; the split could not be captured (MSS 1240 is the only evidence) |
 | cloudflared (TLS client only, `--edge`) | 2026.12.0 | ClientHello 1467-1470 B over TCP and 1502-1511 B over QUIC; offers only X25519MLKEM768 and secp256r1; failure messages per persona |
 | Firefox with ML-KEM off | Firefox 161 | 647 B hello, passes `first-segment-only` |
@@ -172,7 +172,7 @@ cloudflared retried in a tight loop here, hundreds of attempts per second with n
 test path, so do not read that as how it behaves against the real edge. Not tested: the real edge, the HTTP/2 or QUIC
 data path, WARP, `cloudflared access`.
 
-#### Observed: Squid (an inspecting proxy)
+#### Squid (an inspecting proxy)
 
 Squid 7.8 (OpenSSL 3.5, `http_port ... ssl-bump`) as a forward proxy, curl 8.23 through `CONNECT`, with
 `pqfault proxy` between Squid and a Caddy origin so the faults hit Squid's leg to the origin.
@@ -187,3 +187,5 @@ problems. But once Squid re-originates the connection it offers ML-KEM to the or
 offered, so a path that breaks on ML-KEM breaks classical clients behind it too. I did not test limiting
 Squid's outgoing groups (`tls_outgoing_options`). Squid also needed `sslproxy_cert_error allow all` for my
 self-signed origin; without it every bumped request was a 503 and looked like an ML-KEM problem when it was not.
+
+Reproduced with `interop/squid.sh`. Not covered by it, still untested: limiting Squid's outgoing groups with `tls_outgoing_options`.

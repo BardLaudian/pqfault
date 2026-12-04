@@ -1,0 +1,36 @@
+DEPRECATED: The legacy builder is deprecated and will be removed in a future release.
+            Install the buildx component to build images with BuildKit:
+            https://docs.docker.com/go/buildx/
+
+origin: v2.11.9
+write /dev/stdout: broken pipe
+squid: Squid Cache: Version 7.8-VCS
+client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
+pqfault: pqfault 1.0.5
+
+== ssl_bump: peek + splice
+proxy fault                        | ML-KEM (curl default)  | classical (--curves X25519)
+(direct, no pqfault)               | ok X25519MLKEM768      | ok x25519
+none                               | ok X25519MLKEM768      | ok x25519
+--split 200 --delay-ms 20          | ok X25519MLKEM768      | ok x25519
+--reset-unknown-group              | curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected  | ok x25519
+--first-segment-bytes 1460         | curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected  | ok x25519
+--strip-pq                         | curl: (35) TLS connect error: error:0A000119:SSL routines::decryption  | ok x25519
+
+== ssl_bump: peek + stare + splice
+proxy fault                        | ML-KEM (curl default)  | classical (--curves X25519)
+(direct, no pqfault)               | ok X25519MLKEM768      | ok x25519
+none                               | ok X25519MLKEM768      | ok x25519
+--split 200 --delay-ms 20          | ok X25519MLKEM768      | ok x25519
+--reset-unknown-group              | http 503 (X25519MLKEM768) | http 503 (x25519)
+--first-segment-bytes 1460         | http 503 (X25519MLKEM768) | http 503 (x25519)
+--strip-pq                         | http 503 (X25519MLKEM768) | http 503 (x25519)
+
+== ssl_bump: peek + stare + bump
+proxy fault                        | ML-KEM (curl default)  | classical (--curves X25519)
+(direct, no pqfault)               | ok X25519MLKEM768      | ok x25519
+none                               | ok X25519MLKEM768      | ok x25519
+--split 200 --delay-ms 20          | ok X25519MLKEM768      | ok x25519
+--reset-unknown-group              | http 503 (X25519MLKEM768) | http 503 (x25519)
+--first-segment-bytes 1460         | http 503 (X25519MLKEM768) | http 503 (x25519)
+--strip-pq                         | http 503 (X25519MLKEM768) | http 503 (x25519)
