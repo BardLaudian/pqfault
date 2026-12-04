@@ -17,6 +17,8 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | `pqfault proxy` in front of Traefik 3.8.0, HAProxy 3.5.0, nginx 1.31.10, Apache 2.4.71, Caddy 2.11.9, Envoy 1.40.2 | curl 8.23 / OpenSSL 3.5.10 | no fault and `--split 200 --delay-ms 50`: X25519MLKEM768 negotiated; `--reset-unknown-group` and `--first-segment-bytes 1460`: ML-KEM client reset, classical ok; `--strip-pq`: `decryption failed or bad record mac`; HRR client survives everything except `--strip-pq` | `interop/run.sh <server>` (configs in `interop/`), output in `interop/results/<server>.txt` | 2026-12-04 |
 | the same in front of older versions: Traefik 2.10.7, HAProxy 2.8.33, nginx 1.18.0, Apache 2.4.46, Caddy 2.6.4, Envoy 1.27.0 | curl 8.23 / OpenSSL 3.5.10 | same faults, same results, except that all but HAProxy 2.8 have no ML-KEM and negotiate **x25519** (HAProxy 2.8 links OpenSSL 3.5 and still negotiates X25519MLKEM768); nginx 1.18 answers `--strip-pq` with a TLS alert instead of `bad record mac` | `IMAGE=<old image> interop/run.sh <server>`, output in `interop/results/<server>-old.txt` | 2026-12-04 |
 | Squid as a TLS-inspecting proxy in front of Caddy | Squid 7.8 (Alpine package), curl 8.23 / OpenSSL 3.5.10 | `peek + splice`: ML-KEM client fails under `--reset-unknown-group`, `--first-segment-bytes 1460` and `--strip-pq`, classical client ok; `peek + stare + splice` and `bump`: Squid re-originates the connection, so **both clients get a 503** under those same faults; no fault and `--split`: ok in all three | `interop/squid.sh` (Dockerfile and config in `interop/squid/`), output in `interop/results/squid.txt` | 2026-12-04 |
+| Tailscale tunnel (path MTU 1280) | Tailscale 1.104.7, Headscale 0.29.8, curl 8.23 / OpenSSL 3.5.10 | personas behave as on loopback through the tunnel: `first-segment-only` resets the ML-KEM client and sends `handshake_failure` to the classical one; `sink` closes both. MSS 1240 negotiated, but the capture shows the 1542 B hello as **one** segment (the TUN merges segments), so the split itself is not shown | `interop/tailscale.sh`, output in `interop/results/tailscale.txt` | 2026-12-04 |
+| cloudflared as a TLS client (`--edge`, made-up token, no route out; the tunnel itself is **not** tested) | cloudflared 2026.12.0 | ClientHello 1467 B over TCP (1470 B probe) and 1506-1513 B over QUIC; fails with `TLS handshake with edge error: EOF` (`sink`) or `connection reset by peer` (the two reset personas); QUIC times out with `no recent network activity`; `auto` tries QUIC then TCP | `interop/cloudflared.sh`, output in `interop/results/cloudflared.txt` | 2026-12-04 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
 ## Unverified: run by hand, no evidence in the repository
@@ -27,8 +29,6 @@ reproduce them from this repository. Treat them as observations, not results.
 | Client / server | Version | What was observed |
 |---|---|---|
 | OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
-| Tailscale | 1.104.7 with Headscale 0.29.8 | personas behave as on loopback; the split could not be captured (MSS 1240 is the only evidence) |
-| cloudflared (TLS client only, `--edge`) | 2026.12.0 | ClientHello 1467-1470 B over TCP and 1502-1511 B over QUIC; offers only X25519MLKEM768 and secp256r1; failure messages per persona |
 | Firefox with ML-KEM off | Firefox 161 | 647 B hello, passes `first-segment-only` |
 
 Not tested at all: a FortiGate or any other commercial middlebox, browsers over QUIC, QUIC v2, pcapng captures.
@@ -132,7 +132,9 @@ Traefik, nginx, Apache, Caddy or Envoy that does not know ML-KEM ignores the gro
 front of it that inspects the ClientHello, which is what the faults model; this test does not show that such a
 device exists on your path. (`--split 1 --delay-ms 5` made curl time out, only because 1510 writes take 7.5 s.)
 
-#### Observed: through Tailscale
+#### Through Tailscale
+
+Reproduced with `interop/tailscale.sh`, which uses curl (OpenSSL 3.5) as the client; the write-up below was first done with the Go client and gave the same behaviour. The script does not cover the capture caveats below beyond the MSS and the single merged segment.
 
 Two real Tailscale 1.104.7 nodes (kernel TUN mode, `TS_USERSPACE=false`) joined to a local Headscale 0.29.8 control
 server (no Tailscale account), `serve` on one node and the Go client on the other, over the direct path.
@@ -146,7 +148,9 @@ server (no Tailscale account), `serve` on one node and the Go client on the othe
   over the 1500 MTU), so their sizes say nothing either. The MSS is the only direct evidence. No fixture was added.
 - Not tested: DERP relays, subnet routers, `tailscale serve` or Funnel, which need a real control plane and certificates.
 
-#### Observed: cloudflared (as a TLS client only)
+#### cloudflared (as a TLS client only)
+
+Reproduced with `interop/cloudflared.sh`. The rerun measured QUIC ClientHellos of 1506-1513 B (the 1502-1511 B below is the first run) and about 750-1000 connection attempts per second against `sink`, `first-segment-only` and `reset-unknown-group` over TCP; it only ran 12 s per case, so the 40 s `auto` count below is not repeated (3 + 3 in 12 s).
 
 cloudflared 2026.12.0 (Go 1.27.4) is a tunnel client: its job is to dial Cloudflare's edge, which needs an account
 or exposes a local service to the internet, so the tunnel itself was **not** tested. What I could observe is its TLS

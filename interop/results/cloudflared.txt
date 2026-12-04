@@ -1,0 +1,58 @@
+cloudflared: cloudflared version 2026.12.0 (built 2026-12-03-15:07 UTC)
+pqfault: pqfault 1.0.5
+each case runs 12s; counts are what the pqfault 'edge' saw
+
+## TCP, sink  (--protocol http2)
+   connections seen by the edge: 9035
+      9035 "action":"closed
+      9032 "wire_bytes":1467
+      9032 "sni":"h2.cftunnel.com"
+         3 "wire_bytes":1470
+         3 "sni":"probe.cftunnel.com"
+   cloudflared:    9449 ERR Unable to establish connection with Cloudflare edge error="TLS handshake with edge error: EOF" connIndex=0 event=0 
+   cloudflared:    9449 ERR Serve tunnel error error="TLS handshake with edge error: EOF" connIndex=0 event=0 
+
+## TCP, first-segment-only  (--protocol http2)
+   connections seen by the edge: 11987
+     11987 "action":"RST: ClientHello not complete in the first 1460 B
+     11984 "wire_bytes":1467
+     11984 "sni":"h2.cftunnel.com"
+         3 "wire_bytes":1470
+         3 "sni":"probe.cftunnel.com"
+   cloudflared:   13170 ERR Unable to establish connection with Cloudflare edge error="TLS handshake with edge error: read tcp ->172.21.0.2:4433: read: connection reset by pe
+   cloudflared:   13170 ERR Serve tunnel error error="TLS handshake with edge error: read tcp ->172.21.0.2:4433: read: connection reset by peer" connIndex=0 event=0 
+
+## TCP, reset-unknown-group  (--protocol http2)
+   connections seen by the edge: 12571
+     12571 "action":"RST: unknown key share group X25519MLKEM768
+     12568 "wire_bytes":1467
+     12568 "sni":"h2.cftunnel.com"
+         3 "wire_bytes":1470
+         3 "sni":"probe.cftunnel.com"
+   cloudflared:   13777 ERR Unable to establish connection with Cloudflare edge error="TLS handshake with edge error: read tcp ->172.21.0.2:4433: read: connection reset by pe
+   cloudflared:   13777 ERR Serve tunnel error error="TLS handshake with edge error: read tcp ->172.21.0.2:4433: read: connection reset by peer" connIndex=0 event=0 
+
+## QUIC, sink  (--protocol quic)
+   connections seen by the edge: 3
+         3 "action":"ClientHello complete: ignored (no QUIC handshake implemented
+         2 "sni":"probe.cftunnel.com"
+         1 "wire_bytes":1513
+         1 "wire_bytes":1512
+         1 "wire_bytes":1506
+   cloudflared:       2 ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity" connIndex=0 event=0 
+   cloudflared:       1 ERR edge discovery: error looking up Cloudflare edge IPs: the DNS query failed error="lookup _v2-origintunneld._tcp.argotunnel.com on 127.0.0.11:53: s
+
+## QUIC, first-datagram-only  (--protocol quic)
+   connections seen by the edge: 3
+         3 "action":"dropped: ClientHello not complete in the first Initial datag
+   cloudflared:       2 ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity" connIndex=0 event=0 
+   cloudflared:       1 ERR edge discovery: error looking up Cloudflare edge IPs: the DNS query failed error="lookup _v2-origintunneld._tcp.argotunnel.com on 127.0.0.11:53: s
+
+## auto: QUIC dropped, TCP reset  (--protocol auto)
+   connections seen by the edge: 6
+         3 "wire_bytes":1470
+         3 "sni":"probe.cftunnel.com"
+         3 "action":"dropped: ClientHello not complete in the first Initial datag
+         3 "action":"RST: unknown key share group X25519MLKEM768
+   cloudflared:       2 ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity" connIndex=0 event=0 
+   cloudflared:       1 ERR edge discovery: error looking up Cloudflare edge IPs: the DNS query failed error="lookup _v2-origintunneld._tcp.argotunnel.com on 127.0.0.11:53: s

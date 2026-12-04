@@ -1,0 +1,2 @@
+FROM ubuntu:24.04
+RUN apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq tcpdump >/dev/null 2>&1

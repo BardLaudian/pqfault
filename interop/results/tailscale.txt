@@ -1,0 +1,34 @@
+tailscale: 1.104.7   headscale: headscale version v0.29.8
+pqfault: pqfault 1.0.5   client: curl in Alpine (OpenSSL 3.5)
+path: pong from tsa (100.64.0.2) via 172.21.0.3:37275 in 1ms
+tailscale0 MTU: 1280
+
+## persona: sink
+   curl (ML-KEM default) -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   curl --curves X25519  -> curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+   server: == 100.64.0.1:50276  persona: sink  reads: [1542]
+   server:    action: closed
+   server:    ClientHello: 1542 B on the wire
+   server: == 100.64.0.1:42766  persona: sink  reads: [517]
+   server:    action: closed
+   server:    ClientHello: 517 B on the wire
+   SYN options on tailscale0: mss 1240 
+   analyze: verdict: closed-without-reply
+   analyze: ClientHello 1542 B in 1 segment(s) [1542], with a post-quantum key share. The peer closed the connection without replying.
+   analyze: verdict: closed-without-reply
+   analyze: ClientHello 517 B in 1 segment(s) [517]. The peer closed the connection without replying.
+
+## persona: first-segment-only
+   curl (ML-KEM default) -> curl: (35) Recv failure: Connection reset by peer
+   curl --curves X25519  -> curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handshake failure
+   server: == 100.64.0.1:42782  persona: first-segment-only  reads: [1542]
+   server:    action: RST: ClientHello not complete in the first 1460 B
+   server:    ClientHello: 1542 B on the wire
+   server: == 100.64.0.1:42796  persona: first-segment-only  reads: [517]
+   server:    action: ClientHello complete in the first segment: sent handshake_failure alert
+   server:    ClientHello: 517 B on the wire
+   SYN options on tailscale0: mss 1240 
+   analyze: verdict: reset-after-hello
+   analyze: ClientHello 1542 B in 1 segment(s) [1542], with a post-quantum key share. The peer reset the connection without replying. At the reset the
+   analyze: verdict: server-alert
+   analyze: ClientHello 517 B in 1 segment(s) [517]. Server answered with alert handshake_failure.

@@ -8,4 +8,6 @@ The `*-old.txt` results were run with Traefik v2.10.7, HAProxy 2.8, nginx 1.18, 
 
 `results/` holds the output of the last run. The certificate is generated on each run and thrown away.
 `./interop/squid.sh` does the same for Squid (curl -> Squid -> `pqfault proxy` -> Caddy) in its three `ssl_bump` modes; the faults hit Squid's leg to the origin.
-Not covered here: Tailscale and cloudflared (see [docs/interop.md](../docs/interop.md)).
+`./interop/cloudflared.sh` points a real cloudflared at pqfault as its "edge" (TLS client only, no real tunnel) and `./interop/tailscale.sh`
+runs two Tailscale nodes against a local Headscale; both need Docker, and the second needs `/dev/net/tun` and `NET_ADMIN`.
+Results for all of them are in `results/`.
