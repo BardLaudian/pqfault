@@ -1,6 +1,7 @@
 mod analyze;
 mod hello;
 mod pcap;
+mod proxy;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hello::ClientHello;
@@ -31,6 +32,31 @@ enum Cmd {
         #[arg(long, default_value_t = 1460)]
         first_segment_bytes: usize,
         /// One JSON object per connection instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Sit in front of a real server and misbehave on the ClientHello.
+    Proxy {
+        #[arg(long, default_value = "127.0.0.1:4433")]
+        listen: String,
+        /// Real server to forward to (host:port).
+        #[arg(long)]
+        upstream: String,
+        /// Forward the ClientHello in writes of N bytes.
+        #[arg(long)]
+        split: Option<usize>,
+        /// Wait this many ms before each write upstream.
+        #[arg(long, default_value_t = 0)]
+        delay_ms: u64,
+        /// Remove hybrid/unknown groups from the ClientHello. A real server's handshake then fails at Finished.
+        #[arg(long)]
+        strip_pq: bool,
+        /// RST the client when a key share group is unknown to a legacy middlebox (ML-KEM).
+        #[arg(long)]
+        reset_unknown_group: bool,
+        /// RST the client when the ClientHello is not complete in its first N bytes.
+        #[arg(long)]
+        first_segment_bytes: Option<usize>,
         #[arg(long)]
         json: bool,
     },
@@ -206,6 +232,9 @@ fn print_text(r: &Report) {
 async fn main() -> std::io::Result<()> {
     let (listen, persona, first_segment_bytes, json) = match Cli::parse().cmd {
         Cmd::Serve { listen, persona, first_segment_bytes, json } => (listen, persona, first_segment_bytes, json),
+        Cmd::Proxy { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json } => {
+            return proxy::run(proxy::Opts { listen, upstream, split, delay_ms, strip_pq, reset_unknown_group, first_segment_bytes, json }).await;
+        }
         Cmd::Analyze { pcap, json } => {
             return analyze::run(&pcap, json).map_err(|e| {
                 eprintln!("error: {e}");

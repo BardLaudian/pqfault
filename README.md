@@ -59,3 +59,27 @@ Limits:
 - One capture cannot say whether a server or a middlebox caused a reset: the verdict says "consistent with".
 - Fixtures `tests/fixtures/*.pcap` were captured with Go 1.27 against `serve` personas in a private network
   namespace with offloads off.
+
+## `proxy --upstream host:port [faults]`
+
+A TCP middlebox in front of a real server. It reads the client's ClientHello, applies the faults, then
+forwards the connection untouched. Faults can be combined:
+
+| flag | what it does | what the client sees |
+|---|---|---|
+| `--split N` | forward the ClientHello in writes of N bytes | works if the server handles a split ClientHello; point it at your Traefik/HAProxy to find out |
+| `--delay-ms D` | wait D ms before each write upstream | same, with a slow second segment |
+| `--reset-unknown-group` | RST if a key share is a hybrid/unknown group | `connection reset by peer` |
+| `--first-segment-bytes N` | RST if the ClientHello is not complete in its first N bytes | `connection reset by peer` with ML-KEM (1510 B), works without |
+| `--strip-pq` | remove hybrid groups from the ClientHello | `bad record MAC`: the transcript no longer matches |
+
+Checked with a Go 1.27 client and a Go 1.27 TLS server (which does X25519MLKEM768) on loopback:
+no fault, `--split 1200 --delay-ms 50` and `GODEBUG=tlsmlkem=0` with any fault all complete (curve
+X25519MLKEM768 or X25519); the three RST/strip faults break the ML-KEM client.
+
+Limits:
+- No packet reordering: a userspace proxy is a TCP endpoint, so it cannot reorder segments. Needs raw packets.
+- `--split` writes are separate `write()` calls with `TCP_NODELAY`, but the kernel may still coalesce them; check with `tcpdump`.
+- `--first-segment-bytes` cuts by size, not by real segments.
+- `--strip-pq` rewrites the ClientHello without terminating TLS, so it models a non-decrypting stripper. A
+  decrypting firewall (PAN-OS) re-originates the handshake and would not fail this way. One record only (<= 16 KiB).

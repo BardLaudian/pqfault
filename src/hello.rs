@@ -70,8 +70,8 @@ impl<'a> Cur<'a> {
     fn u24(&mut self) -> Result<usize, Error> { let b = self.take(3)?; Ok((b[0] as usize) << 16 | (b[1] as usize) << 8 | b[2] as usize) }
 }
 
-/// Parse a ClientHello from the bytes received so far (TLS records, possibly several).
-pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
+/// Join the handshake payloads of consecutive records: (ClientHello message, bytes used, CCS bytes skipped).
+fn handshake(buf: &[u8]) -> Result<(Vec<u8>, usize, usize), Error> {
     // Join handshake payloads of consecutive records.
     let (mut hs, mut pos, mut ccs) = (Vec::new(), 0, 0);
     loop {
@@ -100,11 +100,18 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
             if hs[0] != 1 {
                 return Err(Error::Invalid("not a ClientHello"));
             }
-            if hs.len() >= 4 + Cur(&hs[1..4]).u24()? {
-                break;
+            let len = Cur(&hs[1..4]).u24()?;
+            if hs.len() >= 4 + len {
+                hs.truncate(4 + len);
+                return Ok((hs, pos, ccs));
             }
         }
     }
+}
+
+/// Parse a ClientHello from the bytes received so far (TLS records, possibly several).
+pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
+    let (hs, pos, ccs) = handshake(buf)?;
     let mut c = Cur(&hs[4..]);
     c.take(2 + 32)?; // version + random
     let n = c.u8()?;
@@ -152,6 +159,51 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
     Ok(ch)
 }
 
+/// Rebuild the ClientHello without the groups `drop` selects, in supported_groups and in key_share.
+/// The result is one TLS record. Whoever forwards it is changing the handshake transcript: a real
+/// server's Finished will not match what the client computed. shortcut: one record only (<= 16 KiB).
+pub fn strip_groups(buf: &[u8], drop: impl Fn(u16) -> bool) -> Result<Vec<u8>, Error> {
+    let (hs, _, _) = handshake(buf)?;
+    let mut c = Cur(&hs[4..]);
+    c.take(2 + 32)?;
+    let n = c.u8()?; c.take(n)?;
+    let n = c.u16()?; c.take(n)?;
+    let n = c.u8()?; c.take(n)?;
+    let prefix = hs.len() - c.0.len();
+    let n = c.u16()?;
+    let mut ext = Cur(c.take(n)?);
+    let mut out = Vec::new();
+    while !ext.0.is_empty() {
+        let (ty, n) = (ext.u16()?, ext.u16()?);
+        let mut d = Cur(ext.take(n)?);
+        let body = match ty {
+            10 | 51 => {
+                let n = d.u16()?;
+                let mut l = Cur(d.take(n)?);
+                let mut kept = Vec::new();
+                while !l.0.is_empty() {
+                    let before = l.0;
+                    let g = l.u16()? as u16;
+                    if ty == 51 {
+                        let n = l.u16()?;
+                        l.take(n)?;
+                    }
+                    if !drop(g) {
+                        kept.extend_from_slice(&before[..before.len() - l.0.len()]);
+                    }
+                }
+                [&(kept.len() as u16).to_be_bytes()[..], &kept].concat()
+            }
+            _ => d.0.to_vec(),
+        };
+        out.extend_from_slice(&[&(ty as u16).to_be_bytes()[..], &(body.len() as u16).to_be_bytes(), &body].concat());
+    }
+    let mut msg = [&hs[..prefix], &(out.len() as u16).to_be_bytes(), &out].concat();
+    let len = (msg.len() - 4) as u32;
+    msg[1..4].copy_from_slice(&len.to_be_bytes()[1..]);
+    Ok([&[0x16, 3, 1][..], &(msg.len() as u16).to_be_bytes(), &msg].concat())
+}
+
 #[cfg(test)]
 pub(crate) fn sample(sni: &str, ks: &[(u16, usize)]) -> Vec<u8> {
     let ext = |ty: u16, d: Vec<u8>| [ty.to_be_bytes().to_vec(), (d.len() as u16).to_be_bytes().to_vec(), d].concat();
@@ -191,6 +243,19 @@ mod tests {
         let ch = parse(&b).unwrap();
         assert_eq!((ch.session_id, ch.cipher_suites), (vec![9; 4], vec![0x1301]));
         assert!(!legacy_known(0x11EC) && legacy_known(0x1D) && legacy_known(0x1a1a));
+    }
+
+    #[test]
+    fn strip_groups_removes_only_the_selected_groups() {
+        let b = sample("a.b", &[(0x11EC, 1216), (0x1D, 32)]);
+        let out = strip_groups(&b, |g| !legacy_known(g)).unwrap();
+        let ch = parse(&out).unwrap();
+        assert_eq!(ch.sni.as_deref(), Some("a.b"));
+        assert_eq!(ch.groups, ["x25519"]);
+        assert_eq!(ch.key_shares.len(), 1);
+        assert_eq!(out.len(), b.len() - 1216 - 4 - 2);
+        // nothing to drop: byte-identical
+        assert_eq!(strip_groups(&b, |_| false).unwrap(), b);
     }
 
     #[test]
