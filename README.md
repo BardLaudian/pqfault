@@ -74,8 +74,8 @@ This repository's own `interop` job does exactly that, see [`ci.yml`](.github/wo
 
 ## Status
 
-Tested against real clients: Go 1.27 `crypto/tls` and OpenSSL 3.5 / curl 8.23 (TCP), quic-go (QUIC). **Not yet tested** against a real
-Traefik, FortiGate, HAProxy or similar, nor with Chrome or Firefox: the personas model the
+Tested against real clients: Go 1.27 `crypto/tls`, OpenSSL 3.5, curl 8.23, Chromium 158 and Firefox 161 (TCP), quic-go (QUIC). **Not yet tested** against a real
+Traefik, FortiGate, HAProxy or similar, nor browsers over QUIC: the personas model the
 reported behaviour, they are not captures of it. Reports and captures are welcome. Known limits are listed
 per command below; the main ones are no packet reordering, QUIC v1 only, and classic pcap only (no pcapng).
 
@@ -130,7 +130,15 @@ Both send X25519MLKEM768 by default: a 1542 B ClientHello (curl, 517 B with `--c
 The last row is a valid HelloRetryRequest round trip (first ClientHello 307 B with only an x25519 share);
 `tests/fixtures/openssl-hrr.pcap` is the capture. The system OpenSSL 3.0 and curl 8.5 have no ML-KEM.
 
-Not yet verified: Chrome and Firefox.
+### Verified with Chromium 158 and Firefox 161 (Alpine, headless)
+
+Both send X25519MLKEM768 by default, in a ClientHello of 1.9 KB (Chromium 1899-1995 B, random padding and
+GREASE; Firefox 1858-1869 B). Against `first-segment-only` and `reset-unknown-group` Chromium gets
+`ERR_CONNECTION_RESET`. Firefox is reset too: I only saw that on the server side, because headless Firefox
+does not report the error. With ML-KEM off in Firefox (`security.tls.enable_kyber=false`) the ClientHello is
+647 B and it passes the `first-segment-only` check. Chromium 158 has no flag or policy left to turn ML-KEM off,
+so there is no classical Chromium result. Captures: `tests/fixtures/{chromium,firefox}-mlkem-reset.pcap`
+(loopback, so one segment each).
 
 ### `analyze <pcap> [--json]`
 

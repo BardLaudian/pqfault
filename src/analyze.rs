@@ -397,4 +397,20 @@ mod tests {
         assert_eq!(f.hello.as_ref().unwrap().key_shares.len(), 1);
         assert!(f.hello2.as_ref().unwrap().key_shares.iter().any(|k| k.id == 0x11EC));
     }
+
+    /// Chromium 158 and Firefox 161 (ML-KEM on by default) against first-segment-only, on loopback (one segment).
+    #[test]
+    fn real_browsers_are_parsed_and_reset() {
+        for (data, grease) in [(&include_bytes!("../tests/fixtures/chromium-mlkem-reset.pcap")[..], true), (&include_bytes!("../tests/fixtures/firefox-mlkem-reset.pcap")[..], false)] {
+            let flows = analyze(data).unwrap();
+            assert!(!flows.is_empty());
+            for f in flows {
+                let h = f.hello.as_ref().unwrap();
+                assert!(h.key_shares.iter().any(|k| k.id == 0x11EC));
+                assert!(h.wire_bytes > 1800);
+                assert_eq!(h.groups.iter().any(|g| g == "GREASE"), grease);
+                assert_eq!(f.verdict, "reset-after-hello");
+            }
+        }
+    }
 }
