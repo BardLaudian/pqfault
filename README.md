@@ -75,7 +75,7 @@ This repository's own `interop` job does exactly that, see [`ci.yml`](.github/wo
 ## Status
 
 Tested against real clients: Go 1.27 `crypto/tls`, OpenSSL 3.5, curl 8.23, Chromium 158 and Firefox 161 (TCP), quic-go (QUIC). **Not yet tested** against a real
-FortiGate, HAProxy or other middleboxes, nor browsers over QUIC. Traefik 3.8 / 2.10, HAProxy 3.5 / 2.8 and nginx 1.31 / 1.18 behave correctly (see below): the personas model the
+FortiGate, HAProxy or other middleboxes, nor browsers over QUIC. Traefik 3.8 / 2.10, HAProxy 3.5 / 2.8, nginx 1.31 / 1.18 and Apache 2.4.71 / 2.4.46 behave correctly (see below): the personas model the
 reported behaviour, they are not captures of it. Reports and captures are welcome. Known limits are listed
 per command below; the main ones are no packet reordering, QUIC v1 only, and classic pcap only (no pcapng).
 
@@ -140,9 +140,9 @@ does not report the error. With ML-KEM off in Firefox (`security.tls.enable_kybe
 so there is no classical Chromium result. Captures: `tests/fixtures/{chromium,firefox}-mlkem-reset.pcap`
 (loopback, so one segment each).
 
-### Verified in front of a real Traefik, HAProxy and nginx
+### Verified in front of a real Traefik, HAProxy, nginx and Apache
 
-`pqfault proxy` between the clients and a real Traefik, HAProxy or nginx (TLS termination),
+`pqfault proxy` between the clients and a real Traefik, HAProxy, nginx or Apache httpd (TLS termination),
 Go and OpenSSL 3.5 / curl 8.23 clients with ML-KEM on and off.
 
 | Traefik | Go in it | no fault, `--split 200 --delay-ms 50` | `--reset-unknown-group`, `--first-segment-bytes 1460` | `--strip-pq` |
@@ -153,9 +153,11 @@ Go and OpenSSL 3.5 / curl 8.23 clients with ML-KEM on and off.
 | HAProxy 2.8.33 | OpenSSL 3.5.9 | ok, **X25519MLKEM768** | ML-KEM clients reset | not run |
 | nginx 1.31.10 | OpenSSL 3.5.9 | ok, **X25519MLKEM768** (also `--split 20 --delay-ms 2`) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
 | nginx 1.18.0 | OpenSSL 1.1.1d (2019, no ML-KEM) | ok, falls back to **X25519** (also `--split 20 --delay-ms 2`) | not run | not run |
+| Apache 2.4.71 | OpenSSL 3.5.9 | ok, **X25519MLKEM768** (also `--split 20 --delay-ms 2`) | ML-KEM clients reset, classical clients ok | `bad record MAC` (ML-KEM clients) |
+| Apache 2.4.46 | OpenSSL 1.1.1d (no ML-KEM) | ok, falls back to **X25519** (also `--split 20 --delay-ms 2`) | not run | not run |
 
 So none of them is the problem: a ClientHello split across segments is reassembled fine, and an old
-Traefik or nginx that does not know ML-KEM ignores the group and negotiates X25519. The failures need something in
+Traefik, nginx or Apache that does not know ML-KEM ignores the group and negotiates X25519. The failures need something in
 front of it that inspects the ClientHello, which is what the faults model; this test does not show that such a
 device exists on your path. (`--split 1 --delay-ms 5` made curl time out, only because 1510 writes take 7.5 s.)
 
