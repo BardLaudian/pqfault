@@ -28,6 +28,9 @@ pub struct ClientHello {
     pub session_id: Vec<u8>,
     #[serde(skip)]
     pub cipher_suites: Vec<u16>,
+    /// Bytes of the input this hello used (leading ChangeCipherSpec records included).
+    #[serde(skip)]
+    pub consumed: usize,
 }
 
 /// Groups a legacy middlebox knows: classical ones and GREASE. Hybrid PQ groups are not here.
@@ -115,7 +118,7 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
     let n = c.u8()?; c.take(n)?; // compression
     let n = c.u16()?;
     let mut ext = Cur(c.take(n)?);
-    let mut ch = ClientHello { wire_bytes: pos - ccs, session_id, cipher_suites, ..Default::default() };
+    let mut ch = ClientHello { wire_bytes: pos - ccs, session_id, cipher_suites, consumed: pos, ..Default::default() };
     while !ext.0.is_empty() {
         let (ty, n) = (ext.u16()?, ext.u16()?);
         let mut d = Cur(ext.take(n)?);

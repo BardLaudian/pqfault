@@ -38,3 +38,24 @@ The Go ClientHello with X25519MLKEM768 is 1510 B (`tests/fixtures/go-mlkem.bin`)
 - `GODEBUG=tlsmlkem=0`: `remote error: tls: handshake failure` (it passed the check)
 
 Not yet verified with a real client: `hrr` followed by a valid second ClientHello (Go always sends the ML-KEM share when it advertises the group, so the HRR is invalid for it), and curl/OpenSSL/Chrome/Firefox with ML-KEM.
+
+## `analyze <pcap> [--json]`
+
+Reassembles each TCP flow of a capture, parses the ClientHello and says how the handshake went.
+Verdicts: `ok`, `server-alert`, `reset-split-hello`, `reset-after-hello`, `closed-without-reply`,
+`silent-drop`, `no-reply`, `hrr-ok`, `hrr-retry-rejected`, `hrr-retry-unanswered`,
+`hrr-rejected-by-client`, `hrr-no-retry`, `no-clienthello`.
+
+```
+tcpdump -i eth0 -w x.pcap 'tcp port 443'
+pqfault analyze x.pcap
+```
+
+Limits:
+- Classic pcap only (no pcapng: `editcap -F pcap in.pcapng out.pcap`). Ethernet, Linux cooked, raw IP and
+  loopback link types; IPv4 and IPv6 without extension headers; no IP fragments; no QUIC.
+- Capturing on the sending host with TSO/GSO on shows merged super-segments (one 1510 B ClientHello instead of
+  1436 + 74). Turn them off (`ethtool -K <if> tso off gso off`) or capture elsewhere.
+- One capture cannot say whether a server or a middlebox caused a reset: the verdict says "consistent with".
+- Fixtures `tests/fixtures/*.pcap` were captured with Go 1.27 against `serve` personas in a private network
+  namespace with offloads off.

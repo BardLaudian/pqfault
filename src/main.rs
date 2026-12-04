@@ -1,4 +1,6 @@
+mod analyze;
 mod hello;
+mod pcap;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use hello::ClientHello;
@@ -29,6 +31,13 @@ enum Cmd {
         #[arg(long, default_value_t = 1460)]
         first_segment_bytes: usize,
         /// One JSON object per connection instead of text.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Reassemble the TCP flows of a classic pcap and diagnose why each TLS handshake failed.
+    Analyze {
+        pcap: std::path::PathBuf,
+        /// One JSON object per flow instead of text.
         #[arg(long)]
         json: bool,
     },
@@ -195,7 +204,15 @@ fn print_text(r: &Report) {
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
-    let Cmd::Serve { listen, persona, first_segment_bytes, json } = Cli::parse().cmd;
+    let (listen, persona, first_segment_bytes, json) = match Cli::parse().cmd {
+        Cmd::Serve { listen, persona, first_segment_bytes, json } => (listen, persona, first_segment_bytes, json),
+        Cmd::Analyze { pcap, json } => {
+            return analyze::run(&pcap, json).map_err(|e| {
+                eprintln!("error: {e}");
+                std::process::exit(1)
+            });
+        }
+    };
     let cfg: &'static Cfg = Box::leak(Box::new(Cfg { persona, first_segment_bytes }));
     let l = TcpListener::bind(&listen).await?;
     eprintln!("pqfault listening on {listen} (persona: {})", name(persona));
