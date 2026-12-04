@@ -74,8 +74,8 @@ This repository's own `interop` job does exactly that, see [`ci.yml`](.github/wo
 
 ## Status
 
-Tested against real clients: Go 1.27 `crypto/tls` (TCP) and quic-go (QUIC). **Not yet tested** against a real
-Traefik, FortiGate, HAProxy or similar, nor with curl/OpenSSL, Chrome or Firefox: the personas model the
+Tested against real clients: Go 1.27 `crypto/tls` and OpenSSL 3.5 / curl 8.23 (TCP), quic-go (QUIC). **Not yet tested** against a real
+Traefik, FortiGate, HAProxy or similar, nor with Chrome or Firefox: the personas model the
 reported behaviour, they are not captures of it. Reports and captures are welcome. Known limits are listed
 per command below; the main ones are no packet reordering, QUIC v1 only, and classic pcap only (no pcapng).
 
@@ -115,7 +115,22 @@ The Go ClientHello with X25519MLKEM768 is 1510 B (`tests/fixtures/go-mlkem.bin`)
 - default Go: `connection reset by peer`
 - `GODEBUG=tlsmlkem=0`: `remote error: tls: handshake failure` (it passed the check)
 
-Not yet verified with a real client: `hrr` followed by a valid second ClientHello (Go always sends the ML-KEM share when it advertises the group, so the HRR is invalid for it), and curl/OpenSSL/Chrome/Firefox with ML-KEM.
+### Verified with OpenSSL 3.5.10 and curl 8.23 (Alpine)
+
+Both send X25519MLKEM768 by default: a 1542 B ClientHello (curl, 517 B with `--curves X25519`; `openssl s_client`
+1546 B written). Against the personas:
+
+| persona | default (ML-KEM) | classical (`-groups X25519` / `--curves X25519`) |
+|---|---|---|
+| `first-segment-only` | `connection reset by peer` (openssl `errno=104`) | `handshake failure` alert |
+| `reset-unknown-group` | `connection reset by peer` | closed (EOF) |
+| `hrr` | `bad key share`: both already sent the ML-KEM share, so the HRR is a protocol violation | same |
+| `hrr`, with `-groups X25519:X25519MLKEM768` / `--curves X25519:X25519MLKEM768` | retries with a 1491 B ClientHello carrying the ML-KEM share | |
+
+The last row is a valid HelloRetryRequest round trip (first ClientHello 307 B with only an x25519 share);
+`tests/fixtures/openssl-hrr.pcap` is the capture. The system OpenSSL 3.0 and curl 8.5 have no ML-KEM.
+
+Not yet verified: Chrome and Firefox.
 
 ### `analyze <pcap> [--json]`
 

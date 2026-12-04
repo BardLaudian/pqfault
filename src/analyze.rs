@@ -388,4 +388,13 @@ mod tests {
         assert_eq!(real("go-mlkem-sink").verdict, "closed-without-reply");
         assert_eq!(real("go-mlkem-hrr").verdict, "hrr-rejected-by-client");
     }
+
+    /// OpenSSL 3.5 `-groups X25519:X25519MLKEM768`: x25519 share only, so the HRR for ML-KEM is valid and the client retries.
+    #[test]
+    fn real_openssl_hrr_retry() {
+        let f = &analyze(include_bytes!("../tests/fixtures/openssl-hrr.pcap")).unwrap()[0];
+        assert_eq!(f.verdict, "hrr-retry-rejected");
+        assert_eq!(f.hello.as_ref().unwrap().key_shares.len(), 1);
+        assert!(f.hello2.as_ref().unwrap().key_shares.iter().any(|k| k.id == 0x11EC));
+    }
 }
