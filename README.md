@@ -179,6 +179,20 @@ WireGuard tunnel (`wg0` MTU 1420), `serve` on one side, the Go client on the oth
 - A tunnel MTU of 1420 leaves 1368 B in the first segment, under the 1460 B that `first-segment-only` assumes, so
   a middlebox that only reads the first segment could fail on a ClientHello between 1369 and 1460 B (inference, not tested).
 
+### Verified through Tailscale
+
+Two real Tailscale 1.104.7 nodes (kernel TUN mode, `TS_USERSPACE=false`) joined to a local Headscale 0.29.8 control
+server (no Tailscale account), `serve` on one node and the Go client on the other, over the direct path.
+`tailscale0` has MTU 1280 and the TCP handshake negotiates **MSS 1240**, so any ClientHello over 1240 B (the
+1510 B ML-KEM one) has to be split in two; that is 128 B less room than the WireGuard example above.
+
+- The personas behave as on loopback through the tunnel: `first-segment-only` resets the ML-KEM client and sends
+  `handshake_failure` to the classical one; `sink` gets EOF for both.
+- **I could not capture the split.** On `tailscale0` the ClientHello shows up as one 1510 B segment (the TUN merges
+  segments, the TSO/GSO caveat from `analyze`), and on `eth0` the UDP packets are offload super-packets (one is 1680 B,
+  over the 1500 MTU), so their sizes say nothing either. The MSS is the only direct evidence. No fixture was added.
+- Not tested: DERP relays, subnet routers, `tailscale serve` or Funnel, which need a real control plane and certificates.
+
 ### Verified with Squid (the first real inspecting middlebox)
 
 Squid 7.8 (OpenSSL 3.5, `http_port ... ssl-bump`) as a forward proxy, curl 8.23 through `CONNECT`, with
