@@ -159,6 +159,12 @@ pub fn parse(buf: &[u8]) -> Result<ClientHello, Error> {
     Ok(ch)
 }
 
+const TOO_BIG: Error = Error::Invalid("ClientHello too large to rebuild as one record");
+
+fn be16(n: usize) -> Result<[u8; 2], Error> {
+    u16::try_from(n).map(u16::to_be_bytes).map_err(|_| TOO_BIG)
+}
+
 /// Rebuild the ClientHello without the groups `drop` selects, in supported_groups and in key_share.
 /// The result is one TLS record. Whoever forwards it is changing the handshake transcript: a real
 /// server's Finished will not match what the client computed. shortcut: one record only (<= 16 KiB).
@@ -183,7 +189,7 @@ pub fn strip_groups(buf: &[u8], drop: impl Fn(u16) -> bool) -> Result<Vec<u8>, E
                 let mut kept = Vec::new();
                 while !l.0.is_empty() {
                     let before = l.0;
-                    let g = l.u16()? as u16;
+                    let g = u16::try_from(l.u16()?).map_err(|_| TOO_BIG)?;
                     if ty == 51 {
                         let n = l.u16()?;
                         l.take(n)?;
@@ -192,16 +198,16 @@ pub fn strip_groups(buf: &[u8], drop: impl Fn(u16) -> bool) -> Result<Vec<u8>, E
                         kept.extend_from_slice(&before[..before.len() - l.0.len()]);
                     }
                 }
-                [&(kept.len() as u16).to_be_bytes()[..], &kept].concat()
+                [&be16(kept.len())?[..], &kept].concat()
             }
             _ => d.0.to_vec(),
         };
-        out.extend_from_slice(&[&(ty as u16).to_be_bytes()[..], &(body.len() as u16).to_be_bytes(), &body].concat());
+        out.extend_from_slice(&[&be16(ty)?[..], &be16(body.len())?, &body].concat());
     }
-    let mut msg = [&hs[..prefix], &(out.len() as u16).to_be_bytes(), &out].concat();
-    let len = (msg.len() - 4) as u32;
+    let mut msg = [&hs[..prefix], &be16(out.len())?, &out].concat();
+    let len = u32::try_from(msg.len() - 4).ok().filter(|l| *l <= 0xFF_FFFF).ok_or(TOO_BIG)?;
     msg[1..4].copy_from_slice(&len.to_be_bytes()[1..]);
-    Ok([&[0x16, 3, 1][..], &(msg.len() as u16).to_be_bytes(), &msg].concat())
+    Ok([&[0x16, 3, 1][..], &be16(msg.len())?, &msg].concat())
 }
 
 #[cfg(test)]
@@ -270,5 +276,50 @@ mod tests {
         let rec = |p: &[u8]| [vec![0x16, 3, 1], (p.len() as u16).to_be_bytes().to_vec(), p.to_vec()].concat();
         let two = [rec(&hs[..mid]), rec(&hs[mid..])].concat();
         assert_eq!(parse(&two).unwrap().sni.as_deref(), Some("split.test"));
+    }
+
+    /// ClientHello with an extensions block of exactly `ext_len` bytes (supported_groups, key_share, padding),
+    /// sent as several records of at most 16 KiB. Handshake message length = 47 + ext_len.
+    fn hello_with_exts(ext_len: usize) -> Vec<u8> {
+        let ext = |ty: u16, d: Vec<u8>| [ty.to_be_bytes().to_vec(), u16::try_from(d.len()).unwrap().to_be_bytes().to_vec(), d].concat();
+        let l16 = |d: Vec<u8>| [u16::try_from(d.len()).unwrap().to_be_bytes().to_vec(), d].concat();
+        let mut exts = ext(10, l16([0x11u8, 0xEC, 0, 0x1D].to_vec()));
+        exts.extend(ext(51, l16([vec![0, 0x1D], l16(vec![7; 32])].concat())));
+        exts.extend(ext(21, vec![0; ext_len - exts.len() - 4]));
+        assert_eq!(exts.len(), ext_len);
+        let body = [vec![3, 3], vec![0; 32], vec![0], l16(vec![0x13, 1]), vec![1, 0], l16(exts)].concat();
+        let hs = [vec![1, (body.len() >> 16) as u8, (body.len() >> 8) as u8, body.len() as u8], body].concat();
+        hs.chunks(16384).flat_map(|c| [vec![0x16, 3, 1], (c.len() as u16).to_be_bytes().to_vec(), c.to_vec()].concat()).collect()
+    }
+
+    #[test]
+    fn strip_groups_rebuilds_the_biggest_single_record() {
+        let ch = hello_with_exts(65488); // handshake message of 65535 B: the largest a record can carry
+        let out = strip_groups(&ch, |_| false).unwrap();
+        assert_eq!(&out[3..5], &[0xff, 0xff]);
+        assert_eq!(parse(&out).unwrap().groups, ["X25519MLKEM768", "x25519"]);
+        assert_eq!(out.len(), 5 + 65535);
+    }
+
+    #[test]
+    fn strip_groups_refuses_what_does_not_fit_one_record() {
+        // 65536 and 65582 B (the most an extensions block can make) used to be cut to 16 bits.
+        for ext_len in [65489, 65535] {
+            assert_eq!(strip_groups(&hello_with_exts(ext_len), |_| false), Err(TOO_BIG), "ext_len {ext_len}");
+        }
+        // The limit is on the rebuilt message: dropping a group (2 B) makes the same input fit.
+        let out = strip_groups(&hello_with_exts(65489), |g| g == 0x11EC).unwrap();
+        assert_eq!(parse(&out).unwrap().groups, ["x25519"]);
+        assert_eq!(out.len(), 5 + 65534);
+    }
+
+    #[test]
+    fn strip_groups_survives_a_huge_junk_buffer() {
+        // 1 MiB of records whose bodies are not a ClientHello, then one that claims 16 MiB.
+        let junk = [vec![0x16, 3, 1, 0xff, 0xff, 2], vec![0; 1 << 20]].concat();
+        assert!(matches!(strip_groups(&junk, |_| true), Err(Error::Invalid(_))));
+        let mut claims = vec![0x16, 3, 1, 0x40, 0, 1, 0xff, 0xff, 0xff];
+        claims.resize(5 + 16384, 0);
+        assert_eq!(strip_groups(&claims, |_| true), Err(Error::Incomplete));
     }
 }

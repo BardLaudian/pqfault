@@ -257,9 +257,14 @@ fn die(e: impl std::fmt::Display) -> ! {
 }
 
 async fn serve(listen: String, persona: Persona, first_segment_bytes: usize, json: bool) -> std::io::Result<()> {
-    let cfg: &'static Cfg = Box::leak(Box::new(Cfg { persona, first_segment_bytes }));
     let l = TcpListener::bind(&listen).await?;
     eprintln!("pqfault listening on {listen} (persona: {})", name(persona));
+    serve_on(l, persona, first_segment_bytes, json).await
+}
+
+/// The accept loop, on a listener the caller already bound (tests bind port 0).
+async fn serve_on(l: TcpListener, persona: Persona, first_segment_bytes: usize, json: bool) -> std::io::Result<()> {
+    let cfg: &'static Cfg = Box::leak(Box::new(Cfg { persona, first_segment_bytes }));
     loop {
         let (s, peer) = l.accept().await?;
         s.set_nodelay(true)?;
