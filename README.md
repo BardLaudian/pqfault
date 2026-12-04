@@ -63,7 +63,7 @@ Also shipped: a [Docker image](#docker) and a [GitHub Action](#github-action) fo
 ## Use in CI
 
 ```yaml
-- uses: BardLaudian/pqfault@v1.0.1
+- uses: BardLaudian/pqfault@v1.0.2
   with:
     args: serve --persona first-segment-only
 - run: ./my-client 127.0.0.1:4433                        # must fail the way you expect with ML-KEM
