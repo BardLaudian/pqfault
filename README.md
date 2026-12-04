@@ -193,6 +193,32 @@ server (no Tailscale account), `serve` on one node and the Go client on the othe
   over the 1500 MTU), so their sizes say nothing either. The MSS is the only direct evidence. No fixture was added.
 - Not tested: DERP relays, subnet routers, `tailscale serve` or Funnel, which need a real control plane and certificates.
 
+### Verified with cloudflared (as a TLS client only)
+
+cloudflared 2026.12.0 (Go 1.27.4) is a tunnel client: its job is to dial Cloudflare's edge, which needs an account
+or exposes a local service to the internet, so the tunnel itself was **not** tested. What I could observe is its TLS
+client. cloudflared has a hidden `--edge host:port` flag (meant for Cloudflare's own testing); I pointed it at pqfault
+with a made-up token, on a Docker network with no route out (`--internal`), so nothing reached Cloudflare.
+
+What it sends (`sink`, `quic`): **only `X25519MLKEM768` and `secp256r1`** in supported_groups (no x25519) and a single key
+share, the 1216 B ML-KEM one. Its own log lists a third curve ID (65074) that was not in the ClientHello.
+
+| transport | ClientHello | persona | what cloudflared reports |
+|---|---|---|---|
+| TCP (`--protocol http2`), SNI `h2.cftunnel.com` | 1467 B (`probe.cftunnel.com`: 1470 B) | `sink` | `TLS handshake with edge error: EOF` |
+| TCP | same | `first-segment-only`, `reset-unknown-group` | `TLS handshake with edge error: ... connection reset by peer` |
+| QUIC (`--protocol quic`), SNI `quic.cftunnel.com` | 1511 B (probe: 1502 B) in two 1252 B Initial datagrams | `quic` `sink` | reads the ClientHello fine, never answered: `timeout: no recent network activity` |
+| QUIC | same | `quic` `first-datagram-only` | same timeout, the flow is dropped |
+| default `auto`, QUIC dropped and TCP reset | | both personas at once | tries QUIC, then TCP: the server saw 3 dropped QUIC flows and 3 reset TCP connections in 40 s |
+
+The TCP ClientHello is only 7-10 B over the 1460 B that `first-segment-only` assumes, so a device that really keeps
+only the first segment sits right at the edge for this client. It never sends an x25519 share, so a server or
+middlebox without ML-KEM would have to answer a HelloRetryRequest for P-256 (inference, not tested).
+
+cloudflared retried in a tight loop here, hundreds of attempts per second with no backoff I could see. `--edge` is a
+test path, so do not read that as how it behaves against the real edge. Not tested: the real edge, the HTTP/2 or QUIC
+data path, WARP, `cloudflared access`.
+
 ### Verified with Squid (the first real inspecting middlebox)
 
 Squid 7.8 (OpenSSL 3.5, `http_port ... ssl-bump`) as a forward proxy, curl 8.23 through `CONNECT`, with
