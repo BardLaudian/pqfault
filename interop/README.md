@@ -7,6 +7,7 @@ else `target/release/pqfault`). `IMAGE=traefik:v2.10.7 ./interop/run.sh traefik`
 The `*-old.txt` results were run with Traefik v2.10.7, HAProxy 2.8, nginx 1.18, httpd 2.4.46, Caddy 2.6 and Envoy v1.27.0.
 
 `results/` holds the output of the last run. The certificate is generated on each run and thrown away.
+`./interop/inspect.sh haproxy|nginx` runs HAProxy and nginx in TCP mode reading the ClientHello to route by SNI (no TLS termination).
 `./interop/squid.sh` does the same for Squid (curl -> Squid -> `pqfault proxy` -> Caddy) in its three `ssl_bump` modes; the faults hit Squid's leg to the origin.
 `./interop/cloudflared.sh` points a real cloudflared at pqfault as its "edge" (TLS client only, no real tunnel) and `./interop/tailscale.sh`
 runs two Tailscale nodes against a local Headscale; both need Docker, and the second needs `/dev/net/tun` and `NET_ADMIN`.

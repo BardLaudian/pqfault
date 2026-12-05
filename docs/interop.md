@@ -21,6 +21,7 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | cloudflared as a TLS client (`--edge`, made-up token, no route out; the tunnel itself is **not** tested) | cloudflared 2026.12.0 | ClientHello 1467 B over TCP (1470 B probe) and 1506-1513 B over QUIC; fails with `TLS handshake with edge error: EOF` (`sink`) or `connection reset by peer` (the two reset personas); QUIC times out with `no recent network activity`; `auto` tries QUIC then TCP | `interop/cloudflared.sh`, output in `interop/results/cloudflared.txt` | 2026-12-04 |
 | OPNsense 26.7 default firewall (pf + NAT, nothing else enabled), client on its LAN, `pqfault serve` behind its NAT | OPNsense 26.7 (FreeBSD 15.1) under QEMU without KVM, curl 8.23 / OpenSSL 3.5.10 | **does not interfere**: the 1542 B ML-KEM ClientHello reaches the server intact (split by the client as [1460, 82]) and gets exactly the reaction of the persona, same as the 517 B classical one and the 1494 B retry after an HRR; no reset or drop is added | `interop/opnsense.sh`, output in `interop/results/opnsense.txt`, capture `tests/fixtures/opnsense-lan-split.pcap` (test `real_opnsense_lan_split`) | 2026-12-05 |
 | pfSense CE 2.7.2 default firewall (pf + NAT, no packages), client on its LAN, `pqfault serve` behind its NAT | pfSense CE 2.7.2 (FreeBSD 14.0-CURRENT) under QEMU without KVM, curl 8.23 / OpenSSL 3.5.10 | **does not interfere**, same as OPNsense: the 1542 B ML-KEM hello arrives intact (client split [1460, 82]), every persona reacts as on loopback, the 1494 B retry after an HRR passes; the matrix in `results/` is byte-identical to the OPNsense one | `interop/pfsense.sh` (installs pfSense by driving its installer, `interop/pfsense/install.py`), output in `interop/results/pfsense.txt` | 2026-12-05 |
+| HAProxy and nginx **inspecting** the ClientHello (TCP mode, routing on the SNI they read, TLS not terminated), in front of Caddy | HAProxy 3.5.0 and 2.8.33 (`req.ssl_sni`), nginx 1.31.10 and 1.18.0 (`stream` + `ssl_preread`); curl 8.23 / OpenSSL 3.5.10 | all four parse the 1542 B ML-KEM hello and route it, also when `pqfault proxy` splits it (`--split 100 --delay-ms 20`, `--split 1400 --delay-ms 100`). They fail only on a **slow** split (`--split 200 --delay-ms 500`, 4 s) because it exceeds their 3 s read limit: the ML-KEM client fails, the classical one (3 chunks, 1 s) passes. A control with another SNI is not routed, so the inspection is real | `interop/inspect.sh haproxy/nginx` (configs `interop/{haproxy,nginx}/inspect.*`), output in `interop/results/{haproxy,nginx}-inspect.txt` and `*-inspect-old.txt` | 2026-12-05 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
 ## Unverified: run by hand, no evidence in the repository
@@ -33,7 +34,7 @@ reproduce them from this repository. Treat them as observations, not results.
 | OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
 | Firefox with ML-KEM off | Firefox 161 | 647 B hello, passes `first-segment-only` |
 
-Not tested at all: a FortiGate or any other commercial middlebox, OPNsense or pfSense with an inspecting feature enabled (Suricata 8.0.6 is installed but off in OPNsense; pfSense ships no IDS/proxy package by default and none was installed), browsers over QUIC, QUIC v2, pcapng captures.
+Not tested at all: HAProxy or nginx inspecting anything beyond the SNI (for example ALPN or JA3 rules), a FortiGate or any other commercial middlebox, OPNsense or pfSense with an inspecting feature enabled (Suricata 8.0.6 is installed but off in OPNsense; pfSense ships no IDS/proxy package by default and none was installed), browsers over QUIC, QUIC v2, pcapng captures.
 
 ## Details
 
@@ -89,6 +90,21 @@ and has no unknown key share. `--strip-pq` removes ML-KEM from the first ClientH
 Limit: the proxy applies its faults to the first ClientHello of a connection only. The retry after the HRR (1.4 KB,
 with the ML-KEM share) goes through untouched, so a device that resets the *second* ClientHello is not modelled.
 
+
+#### HAProxy and nginx reading the ClientHello
+
+The other HAProxy and nginx runs terminate TLS, so they only see the hello through their TLS library. These two are configured the way an SNI-routing
+passthrough is: HAProxy in `mode tcp` with `tcp-request inspect-delay 3s` and `use_backend ... if { req.ssl_sni -i t.test }`, nginx with a `stream`
+server using `ssl_preread on` and `preread_timeout 3s`. Both parse the ClientHello themselves and forward the untouched TCP stream to a Caddy origin.
+Anything they cannot read within 3 s, or with another SNI, goes nowhere.
+
+- A 1542 B ML-KEM hello is parsed and routed by all four versions, whole or split into 100 or 1400 B pieces. Size is not the problem; neither is the
+  unknown group.
+- The one thing that breaks is **time**: a slow split that takes 4 s to deliver the hello (8 chunks, 500 ms apart) is past the read limit, so the ML-KEM
+  client is dropped while the classical one, 3 chunks in 1 s, passes. A device with a short inspect delay is therefore a real risk for the bigger hello
+  when the path is slow or fragmented; the limits used here (3 s) are mine, not defaults (HAProxy has none by default, nginx's `preread_timeout` is 30 s).
+- The HRR client works because only the first, 307 B, hello is faulted by the proxy and it is read in time.
+- Not tested: other inspection rules (ALPN, JA3, group allow-lists), which HAProxy and nginx can express but the plain SNI routing here does not use.
 
 #### OPNsense (a stock firewall)
 

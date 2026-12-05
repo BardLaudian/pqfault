@@ -1,0 +1,11 @@
+server: nginx:1.18 (nginx version: nginx/1.18.0), TCP mode, routes on the SNI it reads from the ClientHello (3 s read limit)
+origin: Caddy, SNI t.test   client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4   pqfault: pqfault 1.0.5
+
+proxy fault                        | ML-KEM (curl default)  | classical (--curves X25519) | HRR (--curves X25519:X25519MLKEM768)
+(direct, no pqfault)               | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768
+none (through pqfault)             | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768
+--split 100 --delay-ms 20          | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768
+--split 1400 --delay-ms 100        | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768
+--split 200 --delay-ms 500 (slow)  | curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected  | ok x25519                | ok X25519MLKEM768
+
+control, direct, SNI other.test (must NOT route): curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected 
