@@ -1,5 +1,5 @@
 server: haproxy:2.8 (HAProxy version 2.8.33-21143c5 2026/11/26 - https://haproxy.org/), TCP mode, routes on the SNI it reads from the ClientHello (3 s read limit)
-origin: Caddy, SNI t.test   client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4   pqfault: pqfault 1.0.5
+origin: Caddy, SNI t.test   client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4   pqfault: pqfault 1.0.8
 
 proxy fault                        | ML-KEM (curl default)  | classical (--curves X25519) | HRR (--curves X25519:X25519MLKEM768)
 (direct, no pqfault)               | ok X25519MLKEM768      | ok x25519                | ok X25519MLKEM768

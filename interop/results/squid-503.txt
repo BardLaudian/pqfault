@@ -1,0 +1,31 @@
+squid: Squid Cache: Version 7.8-VCS   pqfault: pqfault 1.0.8
+== ssl_bump mode: peeksplice (peeksplice = peek+splice; splice = peek+stare+splice), --reset-unknown-group in front of the origin
+-- curl (ML-KEM default) -k -sS -D- -o /dev/null -x http://127.0.0.1:3128 https://127.0.0.1:4433/
+HTTP/1.1 200 Connection established
+curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while reading
+-- curl --curves X25519 -k -sS -D- -o /dev/null -x http://127.0.0.1:3128 https://127.0.0.1:4433/
+HTTP/1.1 200 Connection established
+HTTP/2 200 
+-- squid access.log
+1796480058.063      4 127.0.0.1 NONE_NONE/200 0 CONNECT 127.0.0.1:4433 - HIER_NONE/- -
+1796480058.064      1 127.0.0.1 TCP_TUNNEL/200 0 CONNECT 127.0.0.1:4433 - HIER_DIRECT/127.0.0.1 -
+1796480058.170      2 127.0.0.1 NONE_NONE/200 0 CONNECT 127.0.0.1:4433 - HIER_NONE/- -
+1796480058.177      6 127.0.0.1 TCP_TUNNEL/200 1723 CONNECT 127.0.0.1:4433 - HIER_DIRECT/127.0.0.1 -
+-- squid cache.log (errors)
+2026/12/05 14:14:17| Accepting SSL bumped HTTP Socket connections at conn13 local=127.0.0.1:3128 remote=[::] FD 23 flags=9
+== ssl_bump mode: splice (peeksplice = peek+splice; splice = peek+stare+splice), --reset-unknown-group in front of the origin
+-- curl (ML-KEM default) -k -sS -D- -o /dev/null -x http://127.0.0.1:3128 https://127.0.0.1:4433/
+HTTP/1.1 200 Connection established
+HTTP/1.1 503 Service Unavailable
+X-Squid-Error: ERR_SECURE_CONNECT_FAIL 104
+-- curl --curves X25519 -k -sS -D- -o /dev/null -x http://127.0.0.1:3128 https://127.0.0.1:4433/
+HTTP/1.1 200 Connection established
+HTTP/1.1 503 Service Unavailable
+X-Squid-Error: ERR_SECURE_CONNECT_FAIL 104
+-- squid access.log
+1796480059.202     18 127.0.0.1 NONE_NONE_ABORTED/200 0 CONNECT 127.0.0.1:4433 - HIER_NONE/- -
+1796480059.203      0 127.0.0.1 NONE_NONE/503 3777 GET https://127.0.0.1:4433/ - HIER_NONE/- text/html
+1796480059.309     10 127.0.0.1 NONE_NONE_ABORTED/200 0 CONNECT 127.0.0.1:4433 - HIER_NONE/- -
+1796480059.309      0 127.0.0.1 NONE_NONE/503 3777 GET https://127.0.0.1:4433/ - HIER_NONE/- text/html
+-- squid cache.log (errors)
+2026/12/05 14:14:18| Accepting SSL bumped HTTP Socket connections at conn13 local=127.0.0.1:3128 remote=[::] FD 23 flags=9

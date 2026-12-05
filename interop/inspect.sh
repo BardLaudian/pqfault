@@ -34,7 +34,7 @@ for _ in $(seq 100); do docker exec pqf-ix-cli which curl >/dev/null 2>&1 && bre
 probe() { docker exec pqf-ix-cli sh /probe.sh "$@"; }
 echo "server: $img ($version), TCP mode, routes on the SNI it reads from the ClientHello (3 s read limit)"
 echo "origin: Caddy, SNI t.test   client: $(docker exec pqf-ix-cli curl --version | head -1 | cut -d' ' -f1-2,5-6)   pqfault: $("$pqf" --version)"
-printf '\n%-34s | %-22s | %-24s | %s\n' "proxy fault" "ML-KEM (curl default)" "classical (--curves X25519)" "HRR (--curves X25519:X25519MLKEM768)"
+[ -n "${SWEEP:-}" ] || printf '\n%-34s | %-22s | %-24s | %s\n' "proxy fault" "ML-KEM (curl default)" "classical (--curves X25519)" "HRR (--curves X25519:X25519MLKEM768)"
 row() {
   label=$1; shift
   if [ $# -gt 0 ]; then
@@ -44,6 +44,23 @@ row() {
   printf '%-34s | %-22s | %-24s | %s\n' "$label" "$(probe "$p")" "$(probe "$p" --curves X25519)" "$(probe "$p" --curves X25519:X25519MLKEM768)"
   if [ $# -gt 0 ]; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true; fi
 }
+if [ -n "${SWEEP:-}" ]; then  # SWEEP="100 250 500 1000" [SPLITS="100 200 400"] [REPS=3] [PCAP=file]: ok count per cell, instead of the table below
+  reps=${REPS:-3}
+  [ -z "${PCAP:-}" ] || { tcpdump -i lo -Z root -U -w "$PCAP" "tcp port $port" 2>/dev/null & tdp=$!; sleep 1; }  # PCAP=file: the fragmented leg
+  printf '\nsweep: successes out of %s for ML-KEM / classical; cell = chunks x delay\n%-8s | %-10s | %-22s | %s\n' "$reps" split "delay ms" "ML-KEM (curl default)" "classical (--curves X25519)"
+  for sp in ${SPLITS:-100 200 400}; do for d in $SWEEP; do
+    "$pqf" proxy --listen 127.0.0.1:4433 --upstream "127.0.0.1:$port" --split "$sp" --delay-ms "$d" >/dev/null 2>&1 & pid=$!
+    wait_port 4433; m=0; c=0
+    for _ in $(seq "$reps"); do
+      case $(probe 4433) in ok*) m=$((m+1)) ;; esac
+      case $(probe 4433 --curves X25519) in ok*) c=$((c+1)) ;; esac
+    done
+    printf '%-8s | %-10s | %-22s | %s\n' "$sp" "$d" "$m/$reps" "$c/$reps"
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true
+  done; done
+  [ -z "${tdp:-}" ] || { sleep 1; kill "$tdp"; wait "$tdp" 2>/dev/null || true; }
+  exit 0
+fi
 row "(direct, no pqfault)"
 row "none (through pqfault)" --split 100000
 row "--split 100 --delay-ms 20" --split 100 --delay-ms 20

@@ -1,0 +1,17 @@
+server: nginx:1.31.10 (nginx version: nginx/1.31.10), TCP mode, routes on the SNI it reads from the ClientHello (3 s read limit)
+origin: Caddy, SNI t.test   client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4   pqfault: pqfault 1.0.8
+
+sweep: successes out of 3 for ML-KEM / classical; cell = chunks x delay
+split    | delay ms   | ML-KEM (curl default)  | classical (--curves X25519)
+100      | 100        | 3/3                    | 3/3
+100      | 250        | 0/3                    | 3/3
+100      | 500        | 0/3                    | 0/3
+100      | 1000       | 0/3                    | 0/3
+200      | 100        | 3/3                    | 3/3
+200      | 250        | 3/3                    | 3/3
+200      | 500        | 0/3                    | 3/3
+200      | 1000       | 0/3                    | 0/3
+400      | 100        | 3/3                    | 3/3
+400      | 250        | 3/3                    | 3/3
+400      | 500        | 3/3                    | 3/3
+400      | 1000       | 0/3                    | 3/3

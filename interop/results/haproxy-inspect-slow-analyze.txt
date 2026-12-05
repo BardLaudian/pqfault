@@ -1,0 +1,23 @@
+# pqfault analyze on interop/results/haproxy-inspect-slow.pcap (HAProxy 3.5.0, pqfault 1.0.8, loopback port 8451, --split 200 --delay-ms 500)
+# first flow = curl ML-KEM, second = curl --curves X25519
+== 127.0.0.1:45494 -> 127.0.0.1:8451
+   server: FIN
+   verdict: no-clienthello
+   No complete TLS ClientHello in this flow (not TLS, capture started late, or segments missing).
+== 127.0.0.1:45498 -> 127.0.0.1:8451
+   SNI: t.test
+   groups: x25519
+   key_share: x25519 (32 B)
+   server: ServerHello(x25519) > encrypted data > FIN
+   verdict: ok
+   ClientHello 517 B in 3 segment(s) [200, 200, 117]. Server answered with a ServerHello (x25519).
+
+# server-side leg of the ML-KEM flow (tcpdump -tt; srv = HAProxy:8451, cli = pqfault proxy)
+ 0.501s from cli [P.], len=200
+ 1.002s from cli [P.], len=200
+ 1.503s from cli [P.], len=200
+ 2.004s from cli [P.], len=200
+ 2.506s from cli [P.], len=200
+ 3.001s from srv [F.], len=0
+ 3.008s from cli [P.], len=200
+ 3.008s from srv [R], len=0
