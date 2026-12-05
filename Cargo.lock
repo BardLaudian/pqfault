@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "pqfault"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "aes",
  "aes-gcm",
