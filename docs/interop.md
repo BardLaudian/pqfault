@@ -22,23 +22,17 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | OPNsense 26.7 default firewall (pf + NAT, nothing else enabled), client on its LAN, `pqfault serve` behind its NAT | OPNsense 26.7 (FreeBSD 15.1) under QEMU without KVM, curl 8.23 / OpenSSL 3.5.10 | **does not interfere**: the 1542 B ML-KEM ClientHello reaches the server intact (split by the client as [1460, 82]) and gets exactly the reaction of the persona, same as the 517 B classical one and the 1494 B retry after an HRR; no reset or drop is added | `interop/opnsense.sh`, output in `interop/results/opnsense.txt`, capture `tests/fixtures/opnsense-lan-split.pcap` (test `real_opnsense_lan_split`) | 2026-12-05 |
 | pfSense CE 2.7.2 default firewall (pf + NAT, no packages), client on its LAN, `pqfault serve` behind its NAT | pfSense CE 2.7.2 (FreeBSD 14.0-CURRENT) under QEMU without KVM, curl 8.23 / OpenSSL 3.5.10 | **does not interfere**, same as OPNsense: the 1542 B ML-KEM hello arrives intact (client split [1460, 82]), every persona reacts as on loopback, the 1494 B retry after an HRR passes; the matrix in `results/` is byte-identical to the OPNsense one | `interop/pfsense.sh` (installs pfSense by driving its installer, `interop/pfsense/install.py`), output in `interop/results/pfsense.txt` | 2026-12-05 |
 | HAProxy and nginx **inspecting** the ClientHello (TCP mode, routing on the SNI they read, TLS not terminated), in front of Caddy | HAProxy 3.5.0 and 2.8.33 (`req.ssl_sni`), nginx 1.31.10 and 1.18.0 (`stream` + `ssl_preread`); curl 8.23 / OpenSSL 3.5.10 | all four parse the 1542 B ML-KEM hello and route it, also when `pqfault proxy` splits it (`--split 100 --delay-ms 20`, `--split 1400 --delay-ms 100`). They fail only on a **slow** split (`--split 200 --delay-ms 500`, 4 s) because it exceeds their 3 s read limit: the ML-KEM client fails, the classical one (3 chunks, 1 s) passes. A control with another SNI is not routed, so the inspection is real | `interop/inspect.sh haproxy/nginx` (configs `interop/{haproxy,nginx}/inspect.*`), output in `interop/results/{haproxy,nginx}-inspect.txt` and `*-inspect-old.txt` | 2026-12-05 |
+| curl 8.23 and `openssl s_client` 3.5 against the four personas, ML-KEM on, off and advertised-but-not-sent | curl 8.23.0, OpenSSL 3.5.10 | ML-KEM clients are reset by `first-segment-only` and `reset-unknown-group` (openssl `errno=104`), classical clients get the alert or an EOF; `hrr` gives `bad key share` when the client already sent the ML-KEM share (protocol violation) and a valid retry (1491 B openssl, 1494 B curl) when it only advertised it. Hello sizes at the server: curl 1542 B, openssl 1539 B, classical 517 B | `interop/personas.sh`, output in `interop/results/personas.txt`; HRR capture `openssl-hrr.pcap` | 2026-12-05 |
+| Firefox with and without ML-KEM against `first-segment-only` | Firefox 161.0.1 (Alpine), `security.tls.enable_kyber` true / false | default: 1858-1869 B hello, reset every time; with ML-KEM off: 647 B hello, passes the check and gets `handshake_failure` | `interop/firefox.sh`, output in `interop/results/firefox.txt`; capture `tests/fixtures/firefox-classical-alert.pcap` (test `real_firefox_without_mlkem_passes_the_check`) | 2026-12-05 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
-## Unverified: run by hand, no evidence in the repository
-
-These were run during development and I reported what I saw, but the configs and captures were not saved, so you cannot
-reproduce them from this repository. Treat them as observations, not results.
-
-| Client / server | Version | What was observed |
-|---|---|---|
-| OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
-| Firefox with ML-KEM off | Firefox 161 | 647 B hello, passes `first-segment-only` |
+## Not tested
 
 Not tested at all: HAProxy or nginx inspecting anything beyond the SNI (for example ALPN or JA3 rules), a FortiGate or any other commercial middlebox, OPNsense or pfSense with an inspecting feature enabled (Suricata 8.0.6 is installed but off in OPNsense; pfSense ships no IDS/proxy package by default and none was installed), browsers over QUIC, QUIC v2, pcapng captures.
 
 ## Details
 
-The notes below are the full write-ups. The first group is backed by the fixtures above; the second is the unverified one.
+The notes below are the full write-ups of the rows above. Where a note mentions something beyond what the script or fixture covers, it says so.
 
 ### Backed by evidence
 
@@ -55,7 +49,7 @@ The Go ClientHello with X25519MLKEM768 is 1510 B (`tests/fixtures/go-mlkem.bin`)
 Both send X25519MLKEM768 by default, in a ClientHello of 1.9 KB (Chromium 1899-1995 B, random padding and
 GREASE; Firefox 1858-1869 B). Against `first-segment-only` and `reset-unknown-group` Chromium gets
 `ERR_CONNECTION_RESET`. Firefox is reset too: I only saw that on the server side, because headless Firefox
-does not report the error. (Unverified, no capture:) with ML-KEM off in Firefox (`security.tls.enable_kyber=false`) the ClientHello is
+does not report the error. With ML-KEM off in Firefox (`security.tls.enable_kyber=false`, `interop/firefox.sh`, capture `firefox-classical-alert.pcap`) the ClientHello is
 647 B and it passes the `first-segment-only` check. Chromium 158 has no flag or policy left to turn ML-KEM off,
 so there is no classical Chromium result. Captures: `tests/fixtures/{chromium,firefox}-mlkem-reset.pcap`
 (loopback, so one segment each).
@@ -138,19 +132,21 @@ reused. The first run takes about 10 minutes to install and 3 to boot.
 - Gotcha for anyone reproducing this: killing QEMU right after the installer reboots corrupts the disk's boot (boot2 then reports `No /boot/kernel/kernel`);
   the installer script quits QEMU cleanly through its monitor.
 
-### Unverified
+### Other write-ups
 
-#### Observed: OpenSSL 3.5.10 and curl 8.23 (Alpine)
+#### OpenSSL 3.5.10 and curl 8.23 (Alpine)
+
+Reproduced with `interop/personas.sh` (measured sizes there: curl 1542 B, openssl 1539 B, second hello 1491 B openssl / 1494 B curl).
 
 Both send X25519MLKEM768 by default: a 1542 B ClientHello (curl, 517 B with `--curves X25519`; `openssl s_client`
-1546 B written). Against the personas:
+1539 B). Against the personas:
 
 | persona | default (ML-KEM) | classical (`-groups X25519` / `--curves X25519`) |
 |---|---|---|
 | `first-segment-only` | `connection reset by peer` (openssl `errno=104`) | `handshake failure` alert |
 | `reset-unknown-group` | `connection reset by peer` | closed (EOF) |
 | `hrr` | `bad key share`: both already sent the ML-KEM share, so the HRR is a protocol violation | same |
-| `hrr`, with `-groups X25519:X25519MLKEM768` / `--curves X25519:X25519MLKEM768` | retries with a 1491 B ClientHello carrying the ML-KEM share | |
+| `hrr`, with `-groups X25519:X25519MLKEM768` / `--curves X25519:X25519MLKEM768` | retries with a 1491 B (openssl) / 1494 B (curl) ClientHello carrying the ML-KEM share | |
 
 The last row is a valid HelloRetryRequest round trip (first ClientHello 307 B with only an x25519 share);
 `tests/fixtures/openssl-hrr.pcap` is the capture. The system OpenSSL 3.0 and curl 8.5 have no ML-KEM.

@@ -67,8 +67,8 @@ This repository's own `interop` job does exactly that, see [`ci.yml`](.github/wo
 
 What it was run against (Go, OpenSSL, curl, Chromium, Firefox, Traefik, HAProxy, nginx, Apache, Caddy, Envoy, Squid, OPNsense, pfSense, WireGuard, quic-go) and what the repository can back up:
 [docs/interop.md](docs/interop.md). Traefik, HAProxy, nginx, Apache, Caddy and Envoy (current and older versions) behind `pqfault proxy` rerun with `interop/run.sh`, Squid with
-`interop/squid.sh`, HAProxy/nginx reading the ClientHello with `interop/inspect.sh`, OPNsense and pfSense with `interop/opnsense.sh` and `interop/pfsense.sh`, Tailscale with `interop/tailscale.sh` and cloudflared (as a TLS client) with `interop/cloudflared.sh`. The few results left as unverified
-in that page were observed by hand and have **no evidence in the repository**. Not tested: a real FortiGate or
+`interop/squid.sh`, curl/OpenSSL against the personas with `interop/personas.sh`, Firefox with `interop/firefox.sh`, HAProxy/nginx reading the ClientHello with `interop/inspect.sh`, OPNsense and pfSense with `interop/opnsense.sh` and `interop/pfsense.sh`, Tailscale with `interop/tailscale.sh` and cloudflared (as a TLS client) with `interop/cloudflared.sh`. Every row of that page's table has a script
+or a fixture in the repository; extras mentioned in its write-ups that no script covers are marked as run by hand. Not tested: a real FortiGate or
 any commercial middlebox. Known limits: no packet reordering, QUIC v1 only, classic pcap only (no pcapng).
 
 From 1.0 the CLI flags, scenario keys and the `--json` field names do not change in a breaking way within 1.x.

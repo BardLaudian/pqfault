@@ -643,6 +643,23 @@ mod tests {
         );
     }
 
+    /// Firefox 161 with `security.tls.enable_kyber=false` against `first-segment-only`: no ML-KEM, a 647 B hello that fits the first
+    /// segment, so it gets the handshake_failure alert instead of a reset (the default Firefox is in firefox-mlkem-reset.pcap).
+    #[test]
+    fn real_firefox_without_mlkem_passes_the_check() {
+        let flows = analyze(include_bytes!(
+            "../tests/fixtures/firefox-classical-alert.pcap"
+        ))
+        .unwrap();
+        assert!(!flows.is_empty());
+        for f in &flows {
+            assert_eq!(
+                (f.hello_segments.as_slice(), f.verdict),
+                (&[647][..], "server-alert")
+            );
+        }
+    }
+
     /// OPNsense 26.7 (default pf firewall) between a curl 8.23 client on its LAN and a `first-segment-only` server behind its
     /// NAT, captured on the LAN side: the client's own TCP segmentation (MSS 1460) splits the 1542 B hello as [1460, 82].
     #[test]

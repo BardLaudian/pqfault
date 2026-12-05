@@ -1,0 +1,12 @@
+firefox: Mozilla Firefox 161.0.1   pqfault: pqfault 1.0.5
+
+## Firefox defaults (ML-KEM on)
+     12    server: action: RST: ClientHello not complete in the first 1460 B
+      9    server: ClientHello: 1858 B on the wire
+      3    server: ClientHello: 1869 B on the wire
+   analyze: 12    verdict: reset-after-hello
+
+## Firefox with security.tls.enable_kyber=false
+      3    server: action: ClientHello complete in the first segment: sent handshake_failure alert
+      3    server: ClientHello: 647 B on the wire
+   analyze: 3    verdict: server-alert

@@ -1,0 +1,68 @@
+curl: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4   openssl: OpenSSL 3.5.10   pqfault: pqfault 1.0.5
+
+## persona: sink
+   client                                       ML-KEM       result
+   curl                                         default      curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while 
+   curl --curves X25519                         off          curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while 
+   curl --curves X25519:X25519MLKEM768          HRR case     curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while 
+   openssl s_client                             default      error:0A000126:SSL routines::unexpected eof while reading:ssl/record/rec_layer_s
+   openssl s_client -groups X25519              off          error:0A000126:SSL routines::unexpected eof while reading:ssl/record/rec_layer_s
+   openssl s_client -groups X25519:X25519MLKEM768 HRR case     error:0A000126:SSL routines::unexpected eof while reading:ssl/record/rec_layer_s
+      7    server: action: closed
+      2    server: ClientHello: 517 B on the wire
+      1    server: ClientHello: 307 B on the wire
+      1    server: ClientHello: 305 B on the wire
+      1    server: ClientHello: 1542 B on the wire
+      1    server: ClientHello: 1539 B on the wire
+
+## persona: reset-unknown-group
+   client                                       ML-KEM       result
+   curl                                         default      curl: (35) Recv failure: Connection reset by peer
+   curl --curves X25519                         off          curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while 
+   curl --curves X25519:X25519MLKEM768          HRR case     curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while 
+   openssl s_client                             default      write:errno=104
+   openssl s_client -groups X25519              off          error:0A000126:SSL routines::unexpected eof while reading:ssl/record/rec_layer_s
+   openssl s_client -groups X25519:X25519MLKEM768 HRR case     error:0A000126:SSL routines::unexpected eof while reading:ssl/record/rec_layer_s
+      5    server: action: closed
+      2    server: action: RST: unknown key share group X25519MLKEM768
+      2    server: ClientHello: 517 B on the wire
+      1    server: ClientHello: 307 B on the wire
+      1    server: ClientHello: 305 B on the wire
+      1    server: ClientHello: 1542 B on the wire
+      1    server: ClientHello: 1539 B on the wire
+
+## persona: first-segment-only
+   client                                       ML-KEM       result
+   curl                                         default      curl: (35) Recv failure: Connection reset by peer
+   curl --curves X25519                         off          curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handsha
+   curl --curves X25519:X25519MLKEM768          HRR case     curl: (35) TLS connect error: error:0A000410:SSL routines::ssl/tls alert handsha
+   openssl s_client                             default      write:errno=104
+   openssl s_client -groups X25519              off          error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:ssl/
+   openssl s_client -groups X25519:X25519MLKEM768 HRR case     error:0A000410:SSL routines:ssl3_read_bytes:ssl/tls alert handshake failure:ssl/
+      4    server: action: ClientHello complete in the first segment: sent handshake_failure alert
+      2    server: action: RST: ClientHello not complete in the first 1460 B
+      2    server: ClientHello: 517 B on the wire
+      1    server: action: closed
+      1    server: ClientHello: 307 B on the wire
+      1    server: ClientHello: 305 B on the wire
+      1    server: ClientHello: 1542 B on the wire
+      1    server: ClientHello: 1539 B on the wire
+
+## persona: hrr
+   client                                       ML-KEM       result
+   curl                                         default      curl: (35) TLS connect error: error:0A00006C:SSL routines::bad key share
+   curl --curves X25519                         off          curl: (35) TLS connect error: error:0A00006C:SSL routines::bad key share
+   curl --curves X25519:X25519MLKEM768          HRR case     curl: (35) TLS connect error: error:0A000126:SSL routines::unexpected eof while 
+   openssl s_client                             default      error:0A00006C:SSL routines:tls_parse_stoc_key_share:bad key share:ssl/statem/ex
+   openssl s_client -groups X25519              off          error:0A00006C:SSL routines:tls_parse_stoc_key_share:bad key share:ssl/statem/ex
+   openssl s_client -groups X25519:X25519MLKEM768 HRR case     error:0A000126:SSL routines::unexpected eof while reading:ssl/record/rec_layer_s
+      4    server: action: sent HelloRetryRequest for X25519MLKEM768
+      2    server: action: sent HelloRetryRequest for X25519MLKEM768 (client already sent that key share: protocol violation)
+      2    server: ClientHello: 517 B on the wire
+      1    server: action: closed
+      1    server: ClientHello: 307 B on the wire
+      1    server: ClientHello: 305 B on the wire
+      1    server: ClientHello: 1542 B on the wire
+      1    server: ClientHello: 1539 B on the wire
+      1    server: 2nd ClientHello: 1494 B on the wire
+      1    server: 2nd ClientHello: 1491 B on the wire
