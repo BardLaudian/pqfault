@@ -54,7 +54,7 @@ Options, personas, verdicts, Docker and the GitHub Action: [docs/reference.md](d
 ## Use in CI
 
 ```yaml
-- uses: BardLaudian/pqfault@v1.0.6
+- uses: BardLaudian/pqfault@v1.0.7
   with:
     args: serve --persona first-segment-only
 - run: ./my-client 127.0.0.1:4433                        # must fail the way you expect with ML-KEM
