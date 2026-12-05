@@ -1,5 +1,8 @@
 name: pqfault
 description: Start a hostile TLS fixture (pqfault) in the background for the rest of the job.
+branding:
+  icon: shield
+  color: blue
 inputs:
   args:
     description: Arguments for pqfault, e.g. "serve --persona first-segment-only" or "run scenarios/traefik-like.toml".
