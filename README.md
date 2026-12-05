@@ -1,6 +1,7 @@
 # pqfault
 
 [![ci](https://github.com/BardLaudian/pqfault/actions/workflows/ci.yml/badge.svg)](https://github.com/BardLaudian/pqfault/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/pqfault.svg)](https://crates.io/crates/pqfault)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **A hostile TLS server and middlebox you can run in CI, to find out what breaks when your clients start
@@ -10,6 +11,10 @@ The hybrid group X25519MLKEM768 (on by default in Chrome, Firefox, Go and OpenSS
 ClientHello about 1500 bytes. It no longer fits in one TCP segment, and a QUIC client may need two Initial packets for it. Some
 proxies, firewalls and servers reset the connection, drop it silently or mis-parse it. pqfault reproduces
 those failures on demand, and diagnoses them from packet captures.
+
+![pqfault quick start: a client with ML-KEM is reset, the same client with ML-KEM off is not](https://raw.githubusercontent.com/BardLaudian/pqfault/main/docs/demo/quickstart.gif)
+
+<sub>A real session, not a mock-up: [asciinema recording](docs/demo/quickstart.cast), script in [`docs/demo/`](docs/demo/demo.sh).</sub>
 
 ## Quick start
 

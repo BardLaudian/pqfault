@@ -9,7 +9,7 @@ rust-version = "1.89"
 readme = "README.md"
 keywords = ["tls", "post-quantum", "quic", "testing", "middlebox"]
 categories = ["network-programming", "development-tools::testing"]
-exclude = ["/.github", "/.dockerignore"]
+exclude = ["/.github", "/.dockerignore", "/docs/demo"]
 
 [dependencies]
 aes = "0.9.4"
