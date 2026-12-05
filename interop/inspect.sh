@@ -6,8 +6,8 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 case ${1:-} in
-  haproxy) port=8451 img=${IMAGE:-haproxy:latest} ;;
-  nginx) port=8452 img=${IMAGE:-nginx:latest} ;;
+  haproxy) port=8451 img=${IMAGE:-haproxy:3.5.0} ;;
+  nginx) port=8452 img=${IMAGE:-nginx:1.31.10} ;;
   *) echo "usage: $0 haproxy|nginx" >&2; exit 2 ;;
 esac
 pqf=${PQFAULT:-$(command -v pqfault || echo "$here/../target/release/pqfault")}
@@ -17,10 +17,10 @@ cleanup() { docker rm -f $names >/dev/null 2>&1 || true; pkill -x pqfault 2>/dev
 trap cleanup EXIT
 cleanup 2>/dev/null || true; mkdir -p "$tmp"; chmod 755 "$tmp"
 wait_port() { for _ in $(seq 100); do (echo > /dev/tcp/127.0.0.1/$1) 2>/dev/null && return 0; sleep 0.1; done; echo "port $1 never opened" >&2; return 1; }
-docker run --rm -v "$tmp:/o" alpine:latest sh -c 'apk add -q openssl && openssl req -x509 -newkey rsa:2048 -nodes -keyout /o/k.pem \
+docker run --rm -v "$tmp:/o" alpine:3.25.0 sh -c 'apk add -q openssl && openssl req -x509 -newkey rsa:2048 -nodes -keyout /o/k.pem \
   -out /o/c.pem -subj /CN=t.test -days 2 2>/dev/null && chmod 644 /o/*.pem'
 docker run -d --rm --name pqf-ix-www --network host -v "$here/caddy/Caddyfile:/Caddyfile:ro" -v "$tmp/c.pem:/c.pem:ro" -v "$tmp/k.pem:/k.pem:ro" \
-  caddy:latest caddy run --config /Caddyfile --adapter caddyfile >/dev/null
+  caddy:2.11.9 caddy run --config /Caddyfile --adapter caddyfile >/dev/null
 wait_port 8449
 case $1 in
   haproxy) docker run -d --rm --name pqf-ix-srv --network host -v "$here/haproxy/inspect.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro" "$img" >/dev/null
@@ -29,7 +29,7 @@ case $1 in
     version=$(docker run --rm --entrypoint nginx "$img" -v 2>&1) ;;
 esac
 wait_port "$port"
-docker run -d --rm --name pqf-ix-cli --network host -e SNI_HOST=t.test -v "$here/probe.sh:/probe.sh:ro" alpine:latest sh -c 'apk add -q curl && sleep 600' >/dev/null
+docker run -d --rm --name pqf-ix-cli --network host -e SNI_HOST=t.test -v "$here/probe.sh:/probe.sh:ro" alpine:3.25.0 sh -c 'apk add -q curl && sleep 600' >/dev/null
 for _ in $(seq 100); do docker exec pqf-ix-cli which curl >/dev/null 2>&1 && break; sleep 0.3; done
 probe() { docker exec pqf-ix-cli sh /probe.sh "$@"; }
 echo "server: $img ($version), TCP mode, routes on the SNI it reads from the ClientHello (3 s read limit)"

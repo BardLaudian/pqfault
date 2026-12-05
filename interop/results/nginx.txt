@@ -1,4 +1,4 @@
-server: nginx:latest (nginx version: nginx/1.31.10)
+server: nginx:1.31.10 (nginx version: nginx/1.31.10)
 client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
 pqfault: pqfault 1.0.5
 

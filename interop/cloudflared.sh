@@ -7,7 +7,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 secs=${1:-12}
-img=${IMAGE:-cloudflare/cloudflared:latest}
+img=${IMAGE:-cloudflare/cloudflared:2026.12.0}
 pqf=${PQFAULT:-$(command -v pqfault || echo "$here/../target/release/pqfault")}
 [ -x "$pqf" ] || { echo "pqfault binary not found (set PQFAULT=)" >&2; exit 2; }
 net=pqf-ix-cf; srv=pqf-ix-edge; cfd=pqf-ix-cfd

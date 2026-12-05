@@ -1,4 +1,4 @@
-server: httpd:latest (Server version: Apache/2.4.71 (Unix))
+server: httpd:2.4.71 (Server version: Apache/2.4.71 (Unix))
 client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
 pqfault: pqfault 1.0.5
 

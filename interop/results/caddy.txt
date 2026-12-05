@@ -1,4 +1,4 @@
-server: caddy:latest (v2.11.9 h1:bhZtcRKQOq0fuLvEgCdPYvUxXyGn9kzjG4lh2332DTE=)
+server: caddy:2.11.9 (v2.11.9 h1:bhZtcRKQOq0fuLvEgCdPYvUxXyGn9kzjG4lh2332DTE=)
 client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
 pqfault: pqfault 1.0.5
 

@@ -1,4 +1,4 @@
-server: haproxy:latest (HAProxy version 3.5.0-cf7df90 2026/12/02 - https://haproxy.org/)
+server: haproxy:3.5.0 (HAProxy version 3.5.0-cf7df90 2026/12/02 - https://haproxy.org/)
 client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
 pqfault: pqfault 1.0.5
 

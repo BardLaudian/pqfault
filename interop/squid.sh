@@ -12,17 +12,17 @@ trap cleanup EXIT
 cleanup 2>/dev/null || true; mkdir -p "$tmp"; chmod 755 "$tmp"
 wait_port() { for _ in $(seq 150); do (echo > /dev/tcp/127.0.0.1/$1) 2>/dev/null && return 0; sleep 0.1; done; echo "port $1 never opened" >&2; return 1; }
 
-docker run --rm -v "$tmp:/o" alpine:latest sh -c 'apk add -q openssl && openssl req -x509 -newkey rsa:2048 -nodes -keyout /o/k.pem \
+docker run --rm -v "$tmp:/o" alpine:3.25.0 sh -c 'apk add -q openssl && openssl req -x509 -newkey rsa:2048 -nodes -keyout /o/k.pem \
   -out /o/c.pem -subj /CN=t.test -days 2 2>/dev/null && chmod 644 /o/*.pem'
 docker build -q -t pqf-ix-squid "$here/squid" >/dev/null
 docker run -d --rm --name pqf-ix-srv --network host -v "$here/caddy/Caddyfile:/Caddyfile:ro" -v "$tmp/c.pem:/c.pem:ro" -v "$tmp/k.pem:/k.pem:ro" \
-  caddy:latest caddy run --config /Caddyfile --adapter caddyfile >/dev/null
+  caddy:2.11.9 caddy run --config /Caddyfile --adapter caddyfile >/dev/null
 wait_port 8449
-docker run -d --rm --name pqf-ix-cli --network host -v "$here/probe.sh:/probe.sh:ro" alpine:latest sh -c 'apk add -q curl && sleep 900' >/dev/null
+docker run -d --rm --name pqf-ix-cli --network host -v "$here/probe.sh:/probe.sh:ro" alpine:3.25.0 sh -c 'apk add -q curl && sleep 900' >/dev/null
 for _ in $(seq 100); do docker exec pqf-ix-cli which curl >/dev/null 2>&1 && break; sleep 0.3; done
 probe() { docker exec pqf-ix-cli sh /probe.sh "$@" -x http://127.0.0.1:3128; }
 
-echo "origin: $(docker run --rm caddy:latest caddy version | cut -d' ' -f1)"
+echo "origin: $(docker run --rm caddy:2.11.9 caddy version | cut -d' ' -f1)"
 echo "squid: $(docker run --rm pqf-ix-squid squid -v | head -1)"
 echo "client: $(docker exec pqf-ix-cli curl --version | head -1 | cut -d' ' -f1-2,5-6)"
 echo "pqfault: $("$pqf" --version)"

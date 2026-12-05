@@ -36,7 +36,7 @@ grep -q 'login: ' "$tmp/console.log" || { echo "OPNsense did not boot" >&2; tail
 grep -E "LAN \(em0\)|WAN \(em1\)" "$tmp/console.log" | tail -2 | sed 's/^ *//' | tr -d '\r' | sed 's/^/opnsense: /'
 echo "opnsense: $(grep -m1 -oE 'OPNsense [0-9.]+ \(amd64\)' "$tmp/console.log")"
 docker exec pqf-ix-opn sh -c 'ip addr add 192.168.1.10/24 dev tap0 && ip link set tap0 up && ip route add 10.0.2.2/32 via 192.168.1.1 dev tap0'
-docker run -d --name pqf-ix-opncli --network container:pqf-ix-opn alpine:latest sh -c 'apk add -q curl && sleep 3000' >/dev/null
+docker run -d --name pqf-ix-opncli --network container:pqf-ix-opn alpine:3.25.0 sh -c 'apk add -q curl && sleep 3000' >/dev/null
 for _ in $(seq 60); do docker exec pqf-ix-opncli which curl >/dev/null 2>&1 && break; sleep 0.5; done
 echo "client: $(docker exec pqf-ix-opncli curl --version | head -1 | cut -d' ' -f1-2,5-6)   pqfault: $("$pqf" --version)"
 # the guest needs a moment after the login prompt before it forwards

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Reproduces the "pqfault proxy in front of a real server" test: interop/run.sh traefik|haproxy|nginx|apache|caddy|envoy
 # Needs Docker and a pqfault binary (PQFAULT=path, else `pqfault` in PATH, else target/release/pqfault).
-# Images: IMAGE=... to pin another version (default: the :latest tag; envoy has none, so envoyproxy/envoy:v1.40.2).
+# Images: IMAGE=... to pin another version (default: pinned to the versions in interop/results).
 # Everything uses the host network on 127.0.0.1: the server on its own port, pqfault proxy on :4433, curl in Alpine
 # (OpenSSL 3.5, so it offers X25519MLKEM768 by default).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 case ${1:-} in
-  traefik) port=8443 img=${IMAGE:-traefik:latest} ;;
-  haproxy) port=8445 img=${IMAGE:-haproxy:latest} ;;
-  nginx) port=8447 img=${IMAGE:-nginx:latest} ;;
-  apache) port=8448 img=${IMAGE:-httpd:latest} ;;
-  caddy) port=8449 img=${IMAGE:-caddy:latest} ;;
+  traefik) port=8443 img=${IMAGE:-traefik:v3.8.0} ;;
+  haproxy) port=8445 img=${IMAGE:-haproxy:3.5.0} ;;
+  nginx) port=8447 img=${IMAGE:-nginx:1.31.10} ;;
+  apache) port=8448 img=${IMAGE:-httpd:2.4.71} ;;
+  caddy) port=8449 img=${IMAGE:-caddy:2.11.9} ;;
   envoy) port=8450 img=${IMAGE:-envoyproxy/envoy:v1.40.2} ;;
   *) echo "usage: $0 traefik|haproxy|nginx|apache|caddy|envoy" >&2; exit 2 ;;
 esac
@@ -23,7 +23,7 @@ trap cleanup EXIT
 cleanup 2>/dev/null || true; mkdir -p "$tmp"; chmod 755 "$tmp"
 
 # throwaway self-signed certificate
-docker run --rm -v "$tmp:/o" alpine:latest sh -c 'apk add -q openssl && openssl req -x509 -newkey rsa:2048 -nodes -keyout /o/k.pem \
+docker run --rm -v "$tmp:/o" alpine:3.25.0 sh -c 'apk add -q openssl && openssl req -x509 -newkey rsa:2048 -nodes -keyout /o/k.pem \
   -out /o/c.pem -subj /CN=t.test -days 2 2>/dev/null && cat /o/c.pem /o/k.pem > /o/cert.pem && chmod 644 /o/*.pem'
 echo ok > "$tmp/index.html"
 
@@ -53,7 +53,7 @@ esac
 wait_port() { for _ in $(seq 100); do (echo > /dev/tcp/127.0.0.1/$1) 2>/dev/null && return 0; sleep 0.1; done; echo "port $1 never opened" >&2; docker logs pqf-ix-srv >&2; return 1; }
 wait_port "$port"
 
-docker run -d --rm --name pqf-ix-cli --network host -v "$here/probe.sh:/probe.sh:ro" alpine:latest sh -c 'apk add -q curl && sleep 600' >/dev/null
+docker run -d --rm --name pqf-ix-cli --network host -v "$here/probe.sh:/probe.sh:ro" alpine:3.25.0 sh -c 'apk add -q curl && sleep 600' >/dev/null
 for _ in $(seq 100); do docker exec pqf-ix-cli which curl >/dev/null 2>&1 && break; sleep 0.3; done
 probe() { docker exec pqf-ix-cli sh /probe.sh "$@"; }
 

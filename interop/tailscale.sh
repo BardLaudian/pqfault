@@ -3,7 +3,7 @@
 # Two real Tailscale nodes (kernel TUN mode) joined to a local Headscale (no Tailscale account) on an isolated Docker
 # network (--internal). pqfault `serve` runs in node A's network namespace, curl (OpenSSL 3.5, ML-KEM by default) in node
 # B's, over the tunnel. Needs Docker with /dev/net/tun and NET_ADMIN, and a Linux pqfault binary
-# (PQFAULT=path, else `pqfault` in PATH, else target/release/pqfault). Images: latest tags (headscale/headscale,
+# (PQFAULT=path, else `pqfault` in PATH, else target/release/pqfault). Images: pinned tags (headscale/headscale,
 # tailscale/tailscale); TSVER / HSVER pin other tags.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,7 +18,7 @@ docker network create --internal $net >/dev/null
 docker build -q -t pqf-ix-tssrv -f "$here/tailscale/Dockerfile.server" "$here/tailscale" >/dev/null 2>&1
 docker build -q -t pqf-ix-tscli -f "$here/tailscale/Dockerfile.client" "$here/tailscale" >/dev/null 2>&1
 
-HS=headscale/headscale:${HSVER:-latest}; TS=tailscale/tailscale:${TSVER:-latest}
+HS=headscale/headscale:${HSVER:-0.29.8}; TS=tailscale/tailscale:${TSVER:-v1.104.7}
 docker run -d --name pqf-ix-hs --network $net --network-alias headscale -v "$here/tailscale/headscale.yaml:/etc/headscale/config.yaml:ro" "$HS" serve >/dev/null
 for _ in $(seq 60); do docker exec pqf-ix-hs headscale users list >/dev/null 2>&1 && break; sleep 1; done
 docker exec pqf-ix-hs headscale users create pqf >/dev/null

@@ -1,4 +1,4 @@
-server: traefik:latest (3.8.0)
+server: traefik:v3.8.0 (3.8.0)
 client: curl 8.23.0 OpenSSL/3.5.10 zlib/1.4
 pqfault: pqfault 1.0.5
 

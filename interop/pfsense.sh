@@ -47,7 +47,7 @@ grep -q 'Enter an option' "$tmp/console.log" || { echo "pfSense did not boot" >&
 tr -d '\r' < "$tmp/console.log" | grep -E "WAN \(wan\)|LAN \(lan\)" | tail -2 | sed 's/^ *//; s/^/pfsense: /'
 echo "pfsense: $(tr -d '\r' < "$tmp/console.log" | grep -m1 -oE 'pfSense [0-9.]+-RELEASE \(amd64\)|Welcome to pfSense [0-9.]+-RELEASE')"
 docker exec pqf-ix-pfs sh -c 'ip addr add 192.168.1.10/24 dev tap0 && ip link set tap0 up && ip route add 10.0.2.2/32 via 192.168.1.1 dev tap0'
-docker run -d --name pqf-ix-pfscli --network container:pqf-ix-pfs alpine:latest sh -c 'apk add -q curl && sleep 3000' >/dev/null
+docker run -d --name pqf-ix-pfscli --network container:pqf-ix-pfs alpine:3.25.0 sh -c 'apk add -q curl && sleep 3000' >/dev/null
 for _ in $(seq 60); do docker exec pqf-ix-pfscli which curl >/dev/null 2>&1 && break; sleep 0.5; done
 echo "client: $(docker exec pqf-ix-pfscli curl --version | head -1 | cut -d' ' -f1-2,5-6)   pqfault: $("$pqf" --version)"
 for _ in $(seq 40); do docker exec pqf-ix-pfscli sh -c 'curl -sk -m 3 --interface 192.168.1.10 https://192.168.1.1/ >/dev/null 2>&1' && break; sleep 2; done
