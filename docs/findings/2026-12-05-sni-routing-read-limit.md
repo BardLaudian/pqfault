@@ -1,6 +1,6 @@
 # A TCP-mode SNI router with a 3 s read limit drops the ML-KEM hello but not the classical one: a configured limit, not a bug
 
-Date: 2026-12-05. pqfault 1.0.8. Conclusion up front: **there is no software defect here.** A hello that takes longer
+Date: 2026-12-05, pqfault 1.0.8. In short: **there is no software defect here.** A hello that takes longer
 to arrive than the router's configured read limit is dropped, and the post-quantum hello needs more chunks than the
 classical one, so it crosses the limit first. The delay that triggers it is artificial.
 
@@ -8,8 +8,7 @@ classical one, so it crosses the limit first. The delay that triggers it is arti
 
 HAProxy (`mode tcp`) and nginx (`stream` + `ssl_preread`) can route TLS without terminating it, by reading the SNI from
 the ClientHello. They wait a bounded time for the hello. X25519MLKEM768 makes the hello about 1.5 KB instead of about
-0.5 KB, so it takes more TCP segments. The question: when segments arrive slowly, does the bigger hello hit that wait
-limit where the classical one does not, and where exactly is the threshold?
+0.5 KB, so it takes more TCP segments. The question: on a slow path, does the bigger hello hit that limit where the classical one does not, and where is the threshold?
 
 ## Environment
 
@@ -54,8 +53,8 @@ split    | delay ms   | ML-KEM (curl default)  | classical (--curves X25519)
 
 Every cell was 0/3 or 3/3. The rule that fits all 48 cells (24 per server) is: **fail when chunks x delay >= 3000 ms.**
 Chunks are 16, 8, 4 for the ML-KEM hello and 6, 3, 2 for the classical one at splits 100, 200, 400. Two cells sit exactly
-on the limit (classical 6 x 500 and 3 x 1000 ms) and both failed, so the boundary itself counts as a timeout.
-The check against the saved files was a short script, not a fitted model: predictions were made from the formula, then compared.
+on the limit (classical 6 x 500 and 3 x 1000 ms) and both failed: the boundary counts as a timeout.
+I predicted each cell from the formula and compared with the saved files.
 
 Capture of the failing case (`--split 200 --delay-ms 500`, HAProxy leg, `interop/results/haproxy-inspect-slow.pcap`):
 
@@ -84,19 +83,18 @@ HAProxy closes at 3.001 s with 1000 of 1542 B received; the sixth chunk arrives 
    ClientHello 517 B in 3 segment(s) [200, 200, 117]. Server answered with a ServerHello (x25519).
 ```
 
-The ML-KEM flow is reported as `no-clienthello` ("no complete TLS ClientHello in this flow"). That is accurate, but the
-verdict does not say "timed out"; the timing is only visible in the tcpdump timeline above.
+The ML-KEM flow is `no-clienthello`: accurate, but the verdict does not say "timed out"; that shows only in the timeline above.
 
 ## Why ML-KEM fails and the classical hello does not
 
 The timer starts when the connection opens and nothing resets it as bytes arrive (the capture shows the FIN at 3.001 s
 although data kept coming every 0.5 s). With a fixed per-chunk delay, time to complete the hello is proportional to the
-chunk count, and the ML-KEM hello is about 3x larger: at `--split 200 --delay-ms 500` it needs 8 x 0.5 = 4.0 s against a
-3.0 s limit, the classical one 3 x 0.5 = 1.5 s. Size matters only through that count.
+chunk count, and the ML-KEM hello is 3x larger: at `--split 200 --delay-ms 500` it needs 8 x 0.5 = 4.0 s against a
+3.0 s limit, the classical one 3 x 0.5 = 1.5 s. 
 
 ## Is the delay realistic?
 
-No, not as run. A 500 ms gap between 200 B pieces is something I imposed. With a 20 ms delay, the same hello split at 100 B
+No: I imposed the 500 ms gap between 200 B pieces. With a 20 ms delay, the same hello split at 100 B
 passes on all four servers (standard matrix row `--split 100 --delay-ms 20`). To
 reach 3 s for 1.5 KB a path would need seconds of stall, for example a retransmission timeout after a lost segment; I did
 not measure how often that happens and make no claim that it does. The limit is also mine: nginx documents a
@@ -107,8 +105,7 @@ what it measures; what I know about HAProxy is only what the capture shows.
 ## What this shows, and what it does not
 
 Shows: a TCP-mode inspector reading the hello needs the whole hello inside its limit; because the ML-KEM hello spans
-more segments, any per-segment slowness costs it proportionally more; and `pqfault proxy --split/--delay-ms` can find that
-threshold for a given device.
+more segments, any per-segment slowness costs it proportionally more; and `pqfault proxy` can find that threshold for a given device.
 
 Does not show: a bug in HAProxy or nginx (both did what their configuration says); that real networks hit this; anything
 about ALPN or JA3 rules, which were not configured; anything about other versions (HAProxy 2.8.33 and nginx 1.18.0 were
@@ -131,11 +128,9 @@ its own failed connection, not a client-side effect. `interop/squid-503.sh` (`--
 errno 104 is a connection reset: Squid's own 1552 B ML-KEM hello is what the fault resets. The two Squid pages I read
 say stare sends "an identical or similar (to the extent possible) Client Hello message to the server", and neither says
 what the client receives when that handshake fails. So the 503 is consistent with the documented design, but not
-documented behaviour; I cannot call it expected-per-docs. It is not a defect either. (An earlier attempt of mine showed
-`ERR_DNS_FAIL` because my script used a hostname Squid could not resolve; that was my script, fixed.)
+documented behaviour; I cannot call it expected-per-docs. It is not a defect either.
 
 ## Limitations
 
-Loopback only; one client build; 3 repetitions per cell (all were unanimous); HAProxy and nginx current versions only
-for the sweep; no issue drafts: nothing here looks like a defect in someone else's software, so I did
+Loopback only; one client build; 3 repetitions per cell (all unanimous); current HAProxy and nginx only; no issue drafts: nothing here looks like a defect in someone else's software, so I did
 not search their trackers or write one.

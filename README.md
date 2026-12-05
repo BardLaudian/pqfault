@@ -70,6 +70,8 @@ This repository's own `interop` job does exactly that, see [`ci.yml`](.github/wo
 
 ## Interop
 
+**Finding:** [a TCP-mode SNI router with a 3 s read limit drops the ML-KEM hello but not the classical one](docs/findings/2026-12-05-sni-routing-read-limit.md). It is a configured limit, not a bug, and the write-up shows where the threshold is.
+
 What it was run against (Go, OpenSSL, curl, Chromium, Firefox, Traefik, HAProxy, nginx, Apache, Caddy, Envoy, Squid, OPNsense, pfSense, WireGuard, quic-go) and what the repository can back up:
 [docs/interop.md](docs/interop.md). Traefik, HAProxy, nginx, Apache, Caddy and Envoy (current and older versions) behind `pqfault proxy` rerun with `interop/run.sh`, Squid with
 `interop/squid.sh`, curl/OpenSSL against the personas with `interop/personas.sh`, Firefox with `interop/firefox.sh`, HAProxy/nginx reading the ClientHello with `interop/inspect.sh`, OPNsense and pfSense with `interop/opnsense.sh` and `interop/pfsense.sh`, Tailscale with `interop/tailscale.sh` and cloudflared (as a TLS client) with `interop/cloudflared.sh`. Every row of that page's table has a script
