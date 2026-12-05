@@ -5,8 +5,10 @@ not change in a breaking way within 1.x. Dates are tag dates. Entries come from 
 
 ## Unreleased
 
-- Docs and `interop/` only: the SNI-routing read-limit write-up (`docs/findings/`), a `SWEEP`/`PCAP` mode in `interop/inspect.sh`,
-  `interop/squid-503.sh`, and the inspect and Squid results rerun with 1.0.8.
+## 1.0.9 - 2026-12-05
+
+- No code changes. Docs and `interop/`: the SNI-routing read-limit write-up (`docs/findings/`), a `SWEEP`/`PCAP` mode in
+  `interop/inspect.sh`, `interop/squid-503.sh`, the inspect and Squid results rerun with 1.0.8, `CHANGELOG.md` and `SECURITY.md`.
 
 ## 1.0.8 - 2026-12-05
 
