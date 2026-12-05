@@ -11,4 +11,4 @@ The `*-old.txt` results were run with Traefik v2.10.7, HAProxy 2.8, nginx 1.18, 
 `./interop/cloudflared.sh` points a real cloudflared at pqfault as its "edge" (TLS client only, no real tunnel) and `./interop/tailscale.sh`
 runs two Tailscale nodes against a local Headscale; both need Docker, and the second needs `/dev/net/tun` and `NET_ADMIN`.
 `./interop/opnsense.sh` boots a stock OPNsense 26.7 under QEMU (no KVM needed, but slow: about 4 minutes, ~3 GB cache, privileged container) with a curl client
-on its LAN and `pqfault serve` behind its NAT. Results for all of them are in `results/`.
+on its LAN and `pqfault serve` behind its NAT. `./interop/pfsense.sh` does the same with pfSense CE 2.7.2, installing it first (about 10 more minutes, ~4 GB cache). Results for all of them are in `results/`.

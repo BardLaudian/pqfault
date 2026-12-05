@@ -20,6 +20,7 @@ Everything ran on one machine (Linux, Docker, loopback or network namespaces), n
 | Tailscale tunnel (path MTU 1280) | Tailscale 1.104.7, Headscale 0.29.8, curl 8.23 / OpenSSL 3.5.10 | personas behave as on loopback through the tunnel: `first-segment-only` resets the ML-KEM client and sends `handshake_failure` to the classical one; `sink` closes both. MSS 1240 negotiated, but the capture shows the 1542 B hello as **one** segment (the TUN merges segments), so the split itself is not shown | `interop/tailscale.sh`, output in `interop/results/tailscale.txt` | 2026-12-04 |
 | cloudflared as a TLS client (`--edge`, made-up token, no route out; the tunnel itself is **not** tested) | cloudflared 2026.12.0 | ClientHello 1467 B over TCP (1470 B probe) and 1506-1513 B over QUIC; fails with `TLS handshake with edge error: EOF` (`sink`) or `connection reset by peer` (the two reset personas); QUIC times out with `no recent network activity`; `auto` tries QUIC then TCP | `interop/cloudflared.sh`, output in `interop/results/cloudflared.txt` | 2026-12-04 |
 | OPNsense 26.7 default firewall (pf + NAT, nothing else enabled), client on its LAN, `pqfault serve` behind its NAT | OPNsense 26.7 (FreeBSD 15.1) under QEMU without KVM, curl 8.23 / OpenSSL 3.5.10 | **does not interfere**: the 1542 B ML-KEM ClientHello reaches the server intact (split by the client as [1460, 82]) and gets exactly the reaction of the persona, same as the 517 B classical one and the 1494 B retry after an HRR; no reset or drop is added | `interop/opnsense.sh`, output in `interop/results/opnsense.txt`, capture `tests/fixtures/opnsense-lan-split.pcap` (test `real_opnsense_lan_split`) | 2026-12-05 |
+| pfSense CE 2.7.2 default firewall (pf + NAT, no packages), client on its LAN, `pqfault serve` behind its NAT | pfSense CE 2.7.2 (FreeBSD 14.0-CURRENT) under QEMU without KVM, curl 8.23 / OpenSSL 3.5.10 | **does not interfere**, same as OPNsense: the 1542 B ML-KEM hello arrives intact (client split [1460, 82]), every persona reacts as on loopback, the 1494 B retry after an HRR passes; the matrix in `results/` is byte-identical to the OPNsense one | `interop/pfsense.sh` (installs pfSense by driving its installer, `interop/pfsense/install.py`), output in `interop/results/pfsense.txt` | 2026-12-05 |
 | quic-go client, QUIC Initial | quic-go (Go 1.27) | **captured**, not tested against a firewall: 1519 B ClientHello over two 1280 B Initial datagrams | `quic-mlkem-1.bin`, `quic-mlkem-2.bin` (parsed in the tests) | 2026-12-04 |
 
 ## Unverified: run by hand, no evidence in the repository
@@ -32,7 +33,7 @@ reproduce them from this repository. Treat them as observations, not results.
 | OpenSSL / curl vs `first-segment-only`, `reset-unknown-group`, `hrr` (other than the HRR round trip above) | OpenSSL 3.5.10, curl 8.23 | ML-KEM reset, classical `handshake failure`; see the table below |
 | Firefox with ML-KEM off | Firefox 161 | 647 B hello, passes `first-segment-only` |
 
-Not tested at all: a FortiGate or any other commercial middlebox, OPNsense with Suricata IDS/IPS or the Squid plugin enabled (Suricata 8.0.6 is installed but off by default), browsers over QUIC, QUIC v2, pcapng captures.
+Not tested at all: a FortiGate or any other commercial middlebox, OPNsense or pfSense with an inspecting feature enabled (Suricata 8.0.6 is installed but off in OPNsense; pfSense ships no IDS/proxy package by default and none was installed), browsers over QUIC, QUIC v2, pcapng captures.
 
 ## Details
 
@@ -105,6 +106,21 @@ four minutes to boot). Two virtual NICs: LAN `em0` 192.168.1.1/24 on a tap devic
 - The capture is on the client side of the firewall (`tap0`), so the split is the client's, not OPNsense's. `tests/fixtures/opnsense-lan-split.pcap` is a second
   real two-segment capture next to the WireGuard one.
 - Caveats: emulated CPU (timing says nothing about real hardware), live mode rather than an installed system, one client (curl), one run per case.
+
+#### pfSense (a second stock firewall)
+
+pfSense CE 2.7.2 (the newest release on Netgate's public mirror; 2.8 is not downloadable without an account), installed with its serial memstick image onto
+an 8 GB virtual disk under QEMU **without KVM**, same topology as the OPNsense run (curl on the LAN tap, `pqfault serve` behind the NAT) and default
+settings, no packages. The installer is driven by `interop/pfsense/install.py` over the serial console (UFS, entire disk); the installed disk is cached and
+reused. The first run takes about 10 minutes to install and 3 to boot.
+
+- Result: the same as OPNsense, line for line. The ML-KEM ClientHello (1542 B, split [1460, 82] by the client) arrives intact, the personas react as on
+  loopback, and the 1494 B second hello after an HRR passes. pfSense and OPNsense both run FreeBSD's `pf`, so this is one packet filter seen twice, not two
+  independent implementations.
+- Same caveats as OPNsense: emulated CPU, client-side capture, a single client, one run per case, and nothing that inspects TLS was enabled. I did not keep a
+  pfSense pcap because it would add nothing over `opnsense-lan-split.pcap`.
+- Gotcha for anyone reproducing this: killing QEMU right after the installer reboots corrupts the disk's boot (boot2 then reports `No /boot/kernel/kernel`);
+  the installer script quits QEMU cleanly through its monitor.
 
 ### Unverified
 
